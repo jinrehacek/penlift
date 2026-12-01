@@ -10,6 +10,7 @@ import sys
 import cairo
 import pikepdf
 
+import fountain
 import ink as inkmod
 
 PAGE_W = 1440.0
@@ -17,6 +18,7 @@ PEN_GAIN = 0.45  # fitted against the Samsung PDF export (pages 57, 58, 63)
 PRESSURE_MIX = 0.5  # 0 = constant width, 1 = width proportional to pressure
 HL_CORNER = 0.18  # corner radius as a fraction of highlighter width (0 = sharp, 0.5 = round caps)
 HL_EXTEND = 0.25  # how far past each end point the band reaches, as a fraction of width
+HL_TURN_EXTEND = 0.4  # reach of the flatter marker edge at a reversal
 
 
 def _clean(pts, min_d):
@@ -44,21 +46,30 @@ def curve(cr, pts):
 
 
 def draw_highlighter(cr, pts, width):
-    """Flat-ended band whose end corners are rounded with radius r."""
+    """Draw a band with rounded corners at each end and sharp reversal."""
     r = width * HL_CORNER
     pts = _clean(pts, width * 0.15)
+    cuts = [0]
+    for i, ((ax, ay), (bx, by), (cx, cy)) in enumerate(zip(pts, pts[1:], pts[2:]), 1):
+        ux, uy, vx, vy = bx - ax, by - ay, cx - bx, cy - by
+        if ux * vx + uy * vy < -0.75 * math.hypot(ux, uy) * math.hypot(vx, vy):
+            cuts.append(i)
+    cuts.append(len(pts) - 1)
+
     ends = []
-    for end, nxt in ((0, 1), (-1, -2)):
-        (x, y), (u, v) = pts[end], pts[nxt]
-        L = math.hypot(x - u, y - v) or 1
-        dx, dy = (x - u) / L, (y - v) / L
-        ext = width * HL_EXTEND - r
-        pts[end] = (x + dx * ext, y + dy * ext)
-        ends.append((pts[end], (-dy, dx)))
+    for first, last in zip(cuts, cuts[1:]):
+        run = pts[first:last + 1]
+        for end, nxt, turn in ((0, 1, first > 0), (-1, -2, last < len(pts) - 1)):
+            (x, y), (u, v) = run[end], run[nxt]
+            length = math.hypot(x - u, y - v) or 1
+            dx, dy = (x - u) / length, (y - v) / length
+            ext = width * (HL_TURN_EXTEND if turn else HL_EXTEND) - r
+            run[end] = (x + dx * ext, y + dy * ext)
+            ends.append((run[end], (-dy, dx)))
+        curve(cr, run)
     cr.set_line_cap(cairo.LINE_CAP_BUTT)
     cr.set_line_join(cairo.LINE_JOIN_ROUND)
     cr.set_line_width(width)
-    curve(cr, pts)
     cr.stroke()
     # end cap: a short line along the end edge, round-capped, adds r beyond the end with rounded corners
     cr.set_line_cap(cairo.LINE_CAP_ROUND)
@@ -84,10 +95,28 @@ def pen_widths(st):
 
 
 def draw_pen(cr, st, s):
-    pts = [(x * s, y * s) for x, y, _ in st["pts"]]
     ws = pen_widths(st)
-    cr.set_line_cap(cairo.LINE_CAP_ROUND)
     cr.set_source_rgba(*rgb(st), st["alpha"])
+    if st.get("wf") and len(st["wf"]) == len(st["pts"]):
+        left, right, caps = fountain.outline(st["pts"], ws)
+        cr.save()
+        cr.scale(s, s)
+        if len(left) > 1:
+            cr.move_to(*left[0])
+            for edge in (left, right[::-1]):
+                _outline_edge(cr, edge)
+            cr.close_path()
+        for x, y, r in caps:
+            # Match the winding of the sides so a cap fills any gap at a sharp turn.
+            cr.new_sub_path()
+            cr.arc_negative(x, y, r, 0, -math.tau)
+            cr.close_path()
+        cr.fill()
+        cr.restore()
+        return
+
+    pts = [(x * s, y * s) for x, y, _ in st["pts"]]
+    cr.set_line_cap(cairo.LINE_CAP_ROUND)
     n = len(pts)
     for j in range(max(1, n - 1)):
         k = min(j + 1, n - 1)
@@ -97,6 +126,18 @@ def draw_pen(cr, st, s):
         cr.curve_to(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6,
                     p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6, p2[0], p2[1])
         cr.stroke()
+
+
+def _outline_edge(cr, edge):
+    """Follow quadratic curves through the edge midpoints, as in the editor."""
+    px, py = edge[0]
+    cr.line_to(px, py)
+    for (x, y), (nx, ny) in zip(edge[1:], edge[2:]):
+        ex, ey = (x + nx) / 2, (y + ny) / 2
+        cr.curve_to((px + 2 * x) / 3, (py + 2 * y) / 3,
+                    (ex + 2 * x) / 3, (ey + 2 * y) / 3, ex, ey)
+        px, py = ex, ey
+    cr.line_to(*edge[-1])
 
 
 def layer(w, h, draw):
