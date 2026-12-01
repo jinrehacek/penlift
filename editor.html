@@ -35,13 +35,13 @@ html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--fg
 .sw { flex: none; width: 16px; height: 16px; padding: 0; border-radius: 50%; cursor: pointer;
   border: 2px solid var(--bar); box-shadow: 0 0 0 1px var(--line); }
 .sw.on { box-shadow: 0 0 0 2px var(--accent); }
-.pick { position: relative; width: 18px; height: 18px; border-radius: 50%; overflow: hidden; flex: none;
-  background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); box-shadow: 0 0 0 1px var(--line); }
-.pick input { position: absolute; inset: -6px; opacity: 0; cursor: pointer; }
 .wbox { display: flex; align-items: center; gap: 6px; padding: 0 6px; color: var(--muted); font-size: 12px; flex: none; }
 .wbox input { width: 64px; accent-color: var(--accent); }
-.wbox output { min-width: 26px; font-variant-numeric: tabular-nums; }
-#zlabel { min-width: 44px; text-align: center; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums;
+#wval { width: 40px; height: 24px; padding: 0 4px; border: 1px solid transparent; border-radius: 6px; background: var(--hover);
+  color: var(--fg); font: inherit; font-size: 12px; text-align: center; -moz-appearance: textfield; font-variant-numeric: tabular-nums; }
+#wval::-webkit-inner-spin-button, #wval::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+#wval:focus { outline: none; border-color: var(--accent); }
+#zlabel { width: 64px; text-align: center; white-space: nowrap; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums;
   cursor: pointer; border-radius: 6px; padding: 4px 2px; flex: none; }
 #zlabel:hover { background: var(--hover); }
 .pagebox { flex: none; display: flex; align-items: center; gap: 4px; padding: 0 6px; color: var(--muted); font-size: 12px;
@@ -76,11 +76,47 @@ body.toc-open #toc { display: flex; }
 #toc .row:hover .ex { visibility: visible; }
 #toc .ex:hover { background: var(--hover); color: var(--fg); }
 #toc .ex svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-#favs { display: flex; align-items: center; gap: 2px; }
-.fav { position: relative; width: 26px; }
-.fav i { position: absolute; left: 7px; right: 7px; bottom: 4px; height: var(--fw, 2px); border-radius: 2px; background: var(--fc); }
-.fav svg { stroke: var(--fc); margin-bottom: 4px; }
-.fav.on { background: var(--hover); box-shadow: inset 0 0 0 1.5px var(--accent); }
+#dock { position: fixed; right: 12px; top: 50%; transform: translateY(-50%); z-index: 9; display: flex; flex-direction: column;
+  align-items: center; gap: 4px; padding: 6px; background: color-mix(in srgb, var(--bar) 92%, transparent);
+  backdrop-filter: blur(12px); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 6px 24px rgba(0,0,0,.14); }
+body.nodock #dock { display: none; }
+#favs { display: flex; flex-direction: column; gap: 4px; }
+.fav { position: relative; width: 40px; height: 40px; border-radius: 11px; }
+.fav svg { width: 20px; height: 20px; stroke: var(--fc); margin-bottom: 6px; }
+.fav i { position: absolute; left: 10px; right: 10px; bottom: 7px; height: var(--fw, 2px); border-radius: 3px; background: var(--fc); }
+.fav b { position: absolute; top: 2px; right: 4px; font: 600 9px/1 system-ui, sans-serif; color: var(--muted); }
+.fav.on { background: var(--hover); box-shadow: inset 0 0 0 2px var(--accent); }
+#dock #favadd { width: 40px; height: 32px; color: var(--muted); }
+#colorbtn { flex: none; width: 26px; height: 26px; padding: 0; margin-left: 1px; border: 0; border-radius: 50%; cursor: pointer;
+  display: grid; place-items: center; background: transparent; }
+#colorbtn span { width: 20px; height: 20px; border-radius: 50%; background: var(--cur, #001176);
+  box-shadow: 0 0 0 2px var(--bar), 0 0 0 3.5px var(--muted); position: relative; }
+#colorbtn span::after { content: ""; position: absolute; right: -4px; bottom: -4px; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--bar) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center/8px no-repeat; }
+#colorbtn:hover span { box-shadow: 0 0 0 2px var(--bar), 0 0 0 3.5px var(--fg); }
+#cpop { position: fixed; z-index: 12; display: none; width: 236px; padding: 10px 12px 12px; background: var(--bar);
+  border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 32px rgba(0,0,0,.22); }
+#cpop.open { display: block; }
+.cp-sec { margin: 8px 0 5px; font-size: 10.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.cp-sec:first-child { margin-top: 0; }
+.cp-row { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; }
+.cp-row:empty::after { content: "none yet"; grid-column: 1 / -1; font-size: 11.5px; color: var(--muted); }
+.cp-row button { aspect-ratio: 1; width: 100%; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+.cp-row button:hover { transform: scale(1.12); }
+.cp-row button.on { box-shadow: 0 0 0 2px var(--bar), 0 0 0 3.5px var(--accent); }
+#cp-sv { position: relative; height: 110px; border-radius: 8px; cursor: crosshair; touch-action: none;
+  background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(var(--h, 220), 100%, 50%)); }
+#cp-hue { position: relative; height: 12px; margin-top: 8px; border-radius: 6px; cursor: pointer; touch-action: none;
+  background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+#cp-svdot, #cp-huedot { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
+  border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.4); pointer-events: none; }
+#cp-huedot { top: 50%; }
+.cp-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+#cp-prev { flex: none; display: block; width: 28px; height: 28px; border-radius: 8px; background: var(--cur); box-shadow: inset 0 0 0 1px rgba(0,0,0,.15); }
+#cp-hex { flex: 1; height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: transparent;
+  color: var(--fg); font: 12.5px ui-monospace, monospace; text-transform: lowercase; }
+#cp-hex:focus { outline: none; border-color: var(--accent); }
 #zmenu { position: fixed; z-index: 11; display: none; min-width: 150px; padding: 4px; background: var(--bar);
   border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.18); }
 #zmenu.open { display: block; }
@@ -120,11 +156,10 @@ body.erasing svg { cursor: cell; }
   <button class="ib" data-tool="pen" title="Pen (P)"><svg viewBox="0 0 24 24"><path d="M15 5l4 4"/><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg></button>
   <button class="ib" data-tool="highlighter" title="Highlighter (H) · hold Shift for a straight line"><svg viewBox="0 0 24 24"><path d="M9 11l6-6 4 4-6 6"/><path d="M9 11l-3 4 3 3 4-3"/><path d="M6 15l-3 4h5"/></svg></button>
   <button class="ib" data-tool="eraser" title="Stroke eraser (E)"><svg viewBox="0 0 24 24"><path d="M8 20h12"/><path d="M4.5 15.5l9-9a2 2 0 012.8 0l3.2 3.2a2 2 0 010 2.8L13 19H8z"/><path d="M9 11l5 5"/></svg></button>
-  <div id="favs" title="Favorite pens: click to use (keys 1-8), right-click to remove"></div>
-  <button class="ib" id="favadd" title="Save the current pen as a favorite"><svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg></button>
   <div class="sep"></div>
   <div id="swatches"></div>
-  <label class="wbox" title="Width of new strokes, or of the selection"><input id="width" type="range" min="0.5" max="60" step="0.5"><output id="wval"></output></label>
+  <button id="colorbtn" title="More colors"><span></span></button>
+  <label class="wbox" title="Width of new strokes, or of the selection"><input id="width" type="range" min="0.5" max="60" step="0.5"><input id="wval" type="number" min="0.5" max="200" step="0.5" aria-label="Width"></label>
   <div class="sep"></div>
   <button class="ib" id="undo" title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-4"/></svg></button>
   <button class="ib" id="redo" title="Redo (Ctrl+Shift+Z)"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 000 10h4"/></svg></button>
@@ -140,6 +175,19 @@ body.erasing svg { cursor: cell; }
   <button class="primary" id="export" title="Export PDF"><svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>Export</button>
 </div>
 <div id="zmenu"></div>
+<div id="dock" title="Favorite pens (D hides) · keys 1-8 · right-click removes">
+  <div id="favs"></div>
+  <button class="ib" id="favadd" title="Save the current pen as a favorite"><svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
+</div>
+<div id="cpop">
+  <div class="cp-sec">Pens</div><div class="cp-row" id="cp-pens"></div>
+  <div class="cp-sec">Highlighters</div><div class="cp-row" id="cp-hls"></div>
+  <div class="cp-sec">In this note</div><div class="cp-row" id="cp-used"></div>
+  <div class="cp-sec">Custom</div>
+  <div id="cp-sv"><div id="cp-svdot"></div></div>
+  <div id="cp-hue"><div id="cp-huedot"></div></div>
+  <div class="cp-foot"><span id="cp-prev"></span><input id="cp-hex" spellcheck="false" maxlength="7" aria-label="Hex color"></div>
+</div>
 <aside id="toc"><h2>Chapters</h2><div class="list"></div></aside>
 <div id="status"></div>
 <canvas id="live"></canvas>
@@ -575,11 +623,12 @@ function setTool(t) {
   document.querySelectorAll("[data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === t));
   document.body.classList.toggle("drawing", t === "pen" || t === "highlighter");
   document.body.classList.toggle("erasing", t === "eraser");
-  if (t === "pen" || t === "highlighter") { $("#width").value = width[t]; $("#wval").textContent = width[t]; }
+  if (t === "pen" || t === "highlighter") { $("#width").value = width[t]; $("#wval").value = width[t]; }
   markFav();
 }
 function setColor(c) {
   color = c;
+  document.documentElement.style.setProperty("--cur", c);
   $("#swatches").querySelectorAll(".sw").forEach(x => x.classList.toggle("on", x.title === c));
   markFav();
 }
@@ -604,8 +653,8 @@ function renderFavs() {
     const b = document.createElement("button");
     b.className = "ib fav"; b.title = `${f.tool} ${f.color} · width ${f.width}  (key ${i + 1}, right-click removes)`;
     b.style.setProperty("--fc", f.color);
-    b.style.setProperty("--fw", Math.max(2, Math.min(6, f.width / (f.tool === "highlighter" ? 6 : 2))) + "px");
-    b.innerHTML = '<svg viewBox="0 0 24 24">' + TOOL_ICON[f.tool].split("|").map(d => `<path d="${d}"/>`).join("") + "</svg><i></i>";
+    b.style.setProperty("--fw", Math.max(2, Math.min(7, f.width / (f.tool === "highlighter" ? 5 : 1.6))) + "px");
+    b.innerHTML = '<svg viewBox="0 0 24 24">' + TOOL_ICON[f.tool].split("|").map(d => `<path d="${d}"/>`).join("") + `</svg><i></i><b>${i + 1}</b>`;
     b.onclick = () => useFav(f);
     b.oncontextmenu = (e) => { e.preventDefault(); FAVS.splice(i, 1); renderFavs(); saveFavs(); status("favorite removed"); };
     f.el = b; box.appendChild(b);
@@ -621,7 +670,8 @@ function markFav() {
 function buildSwatches() {
   const seen = new Map();
   for (const p of INK.pages) for (const s of p.strokes) seen.set(s.color, (seen.get(s.color) || 0) + 1);
-  const cols = [...new Set([...[...seen].sort((a, b) => b[1] - a[1]).map(c => c[0]), ...DEFAULT_COLORS])].slice(0, 7);
+  const cols = [...new Set([...[...seen].sort((a, b) => b[1] - a[1]).map(c => c[0]), ...DEFAULT_COLORS])].slice(0, 6);
+  USED = [...seen].sort((a, b) => b[1] - a[1]).map(c => c[0]).slice(0, 16);
   const box = $("#swatches"); box.replaceChildren();
   for (const c of cols) {
     const b = document.createElement("button");
@@ -629,13 +679,77 @@ function buildSwatches() {
     b.onclick = () => { setColor(c); applyToSelection(s => { s.color = c; }); };
     box.appendChild(b);
   }
-  const wrap = document.createElement("label"); wrap.className = "pick"; wrap.title = "Custom color";
-  const pick = document.createElement("input");
-  pick.type = "color"; pick.value = color;
-  pick.onchange = () => { color = pick.value; box.querySelectorAll(".sw").forEach(x => x.classList.remove("on"));
-                          applyToSelection(s => { s.color = color; }); };
-  wrap.appendChild(pick); box.appendChild(wrap);
 }
+
+// ---------- color popover ----------
+let USED = [];
+const PEN_COLORS = ["#000000", "#3a3a3a", "#001176", "#1f5fd6", "#138416", "#0d7a6f", "#d41111", "#e3620e",
+                    "#8e24aa", "#6d4c41", "#c2185b", "#b8860b", "#00838f", "#5c6bc0", "#7cb342", "#9e9e9e"];
+const HL_COLORS = ["#fcf519", "#ffe066", "#ff9e61", "#ffb3c7", "#ffb3fc", "#c9a7ff", "#9ecbff", "#8ef0ff",
+                   "#9eff66", "#c8f7a0", "#ffd6a5", "#e0e0e0"];
+const hex2rgb = (h) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+function rgb2hsv([r, g, b]) {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  let h = 0;
+  if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [(h * 60 + 360) % 360, mx ? d / mx : 0, mx];
+}
+function hsv2hex(h, s, v) {
+  const f = (n) => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return "#" + [f(5), f(3), f(1)].map(x => Math.round(x * 255).toString(16).padStart(2, "0")).join("");
+}
+let HSV = [220, 1, .5];
+function pickColor(c, commit) {
+  setColor(c);
+  if (commit) applyToSelection(s => { s.color = c; });
+}
+function cpSync() {
+  const pop = $("#cpop");
+  document.documentElement.style.setProperty("--cur", color);
+  for (const b of pop.querySelectorAll(".cp-row button")) b.classList.toggle("on", b.dataset.c === color);
+  if (document.activeElement !== $("#cp-hex")) $("#cp-hex").value = color;
+  $("#cp-sv").style.setProperty("--h", HSV[0]);
+  $("#cp-svdot").style.left = HSV[1] * 100 + "%"; $("#cp-svdot").style.top = (1 - HSV[2]) * 100 + "%";
+  $("#cp-huedot").style.left = HSV[0] / 360 * 100 + "%";
+}
+function cpFill() {
+  for (const [id, list] of [["cp-pens", PEN_COLORS], ["cp-hls", HL_COLORS], ["cp-used", USED]]) {
+    const row = $("#" + id); row.replaceChildren();
+    for (const c of list) {
+      const b = document.createElement("button"); b.style.background = c; b.dataset.c = c; b.title = c;
+      b.onclick = () => { HSV = rgb2hsv(hex2rgb(c)); pickColor(c, true); cpSync(); };
+      row.appendChild(b);
+    }
+  }
+}
+function openColors() {
+  const pop = $("#cpop");
+  if (pop.classList.contains("open")) { pop.classList.remove("open"); return; }
+  HSV = rgb2hsv(hex2rgb(color)); cpFill(); cpSync();
+  const r = $("#colorbtn").getBoundingClientRect();
+  pop.style.left = Math.max(8, Math.min(innerWidth - 248, r.left + r.width / 2 - 118)) + "px";
+  pop.style.top = (r.bottom + 10) + "px";
+  pop.classList.add("open");
+}
+function cpDrag(el, onMove) {
+  el.onpointerdown = (e) => {
+    el.setPointerCapture(e.pointerId);
+    const move = (ev) => { const r = el.getBoundingClientRect();
+      onMove(Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)), Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height))); };
+    move(e);
+    el.onpointermove = move;
+    el.onpointerup = () => { el.onpointermove = null; pickColor(color, true); };  // one undo step per drag
+  };
+}
+cpDrag($("#cp-sv"), (x, y) => { HSV[1] = x; HSV[2] = 1 - y; setColor(hsv2hex(...HSV)); cpSync(); });
+cpDrag($("#cp-hue"), (x) => { HSV[0] = x * 360; setColor(hsv2hex(...HSV)); cpSync(); });
+$("#cp-hex").oninput = () => {
+  let v = $("#cp-hex").value.trim().toLowerCase(); if (!v.startsWith("#")) v = "#" + v;
+  if (/^#[0-9a-f]{6}$/.test(v)) { HSV = rgb2hsv(hex2rgb(v)); pickColor(v, false); cpSync(); }
+};
+$("#cp-hex").onchange = () => pickColor(color, true);
+$("#colorbtn").onclick = (e) => { e.stopPropagation(); openColors(); };
+addEventListener("pointerdown", (e) => { if (!e.target.closest("#cpop, #colorbtn")) $("#cpop").classList.remove("open"); });
 const clampZoom = (z) => Math.max(300, Math.min(4000, z));
 // page backgrounds: the lowest server tier that is at least as sharp as the screen needs.
 // A sharper image is preloaded off-screen and swapped in, so nothing flickers; never downgraded.
@@ -787,9 +901,10 @@ async function init() {
   };
   jump.onkeydown = (e) => { if (e.key === "Escape") jump.blur(); };
   jump.onfocus = () => jump.select();
+  try { if (localStorage.getItem("dock") === "0") document.body.classList.add("nodock"); } catch {}
   liveInit(); buildSwatches(); setTool("select"); setZoom(zoom); status("loaded");
   initToc().then(() => { $("#tocbtn").classList.toggle("on", document.body.classList.contains("toc-open")); tocCurrent(); });
-  $("#wval").textContent = $("#width").value = width.pen;
+  $("#wval").value = $("#width").value = width.pen;
   let ticking = false;
   addEventListener("scroll", () => {
     if (ticking) return; ticking = true;
@@ -798,10 +913,19 @@ async function init() {
 }
 
 document.querySelectorAll("[data-tool]").forEach(b => b.onclick = () => setTool(b.dataset.tool));
-$("#width").oninput = () => { $("#wval").textContent = $("#width").value; };
-$("#width").onchange = () => {
-  const v = parseFloat($("#width").value); if (!(v > 0)) return;
+$("#width").oninput = () => { $("#wval").value = $("#width").value; };
+// typed width: Enter or leaving the field applies it (same as releasing the slider)
+$("#wval").onchange = () => {
+  const v = Math.max(0.5, Math.min(200, parseFloat($("#wval").value) || 0));
+  if (!v) return;
+  $("#wval").value = v; $("#width").value = Math.min(60, v); $("#width").onchange(v);
+};
+$("#wval").onkeydown = (e) => { if (e.key === "Enter" || e.key === "Escape") $("#wval").blur(); };
+$("#wval").onfocus = () => $("#wval").select();
+$("#width").onchange = (typed) => {
+  const v = typeof typed === "number" ? typed : parseFloat($("#width").value); if (!(v > 0)) return;
   if (!applyToSelection(s => { s.width = v; }) && width[tool] !== undefined) width[tool] = v;
+  markFav();
 };
 $("#undo").onclick = () => swap(undoStack, redoStack);
 $("#redo").onclick = () => swap(redoStack, undoStack);
@@ -876,7 +1000,7 @@ addEventListener("keydown", e => {
   else if (mod && k === "s") { e.preventDefault(); save(); }
   else if (mod && k === "a" && sel.page >= 0) { e.preventDefault(); select(sel.page, INK.pages[sel.page].strokes.map(s => s.id)); }
   else if (k === "delete" || k === "backspace") deleteSelection();
-  else if (k === "escape") select(-1, []);
+  else if (k === "escape") { select(-1, []); $("#cpop").classList.remove("open"); }
   else if (k.startsWith("arrow")) {
     e.preventDefault();
     const st = e.shiftKey ? 10 : 1;
@@ -887,6 +1011,7 @@ addEventListener("keydown", e => {
   else if (!mod && k === "h") setTool("highlighter");
   else if (!mod && k === "e") setTool("eraser");
   else if (!mod && k === "c") toggleToc();
+  else if (!mod && k === "d") { const off = document.body.classList.toggle("nodock"); try { localStorage.setItem("dock", off ? "0" : "1"); } catch {} }
 });
 addEventListener("beforeunload", e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
 init();

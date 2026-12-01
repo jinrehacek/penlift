@@ -48,7 +48,8 @@ Requires Python 3, `pikepdf`, `pycairo` and poppler (`pdftocairo`, `pdftotext`).
 | Shift while drawing a highlight | straight line |
 | Ctrl+Z, Ctrl+Shift+Z | undo, redo |
 | C | chapters sidebar: click to jump, hover a row to export that chapter |
-| 1-8, star button | favorite pens: use one, or save the current tool, color and width (right-click a favorite to remove it) |
+| 1-8, D | favorite pens in the right-hand dock: use one; D hides the dock; + saves the current pen, right-click removes |
+| color dot | color panel: pen and highlighter presets, colors used in the note, custom picker with hex input |
 | W, F, +/-, Ctrl+0 | fit width, fit page, zoom steps, fit width (pinch near a preset snaps to it) |
 | Ctrl+S | save `note.ink.json` (the first save keeps `note.ink.json.orig`) |
 
