@@ -167,10 +167,13 @@ class Library:
             path = inkmod.extract(src, base + ".ink.json") if ext == ".sdocx" else inkmod.from_pdf(src, base)
             ink = inkmod.load(path)
             info = {"pages": len(ink["pages"]), "strokes": sum(len(p["strokes"]) for p in ink["pages"])}
-            subprocess.run(["pdftocairo", "-png", "-singlefile", "-scale-to", "360", "-f", "1", "-l", "1",
-                            inkmod.background_path(path, ink), os.path.join(d, "thumb")], check=True)
+            first = os.path.join(d, "thumb.pdf")  # page 1 with its ink: handwritten notes have a blank background
+            render.main(path, first, [0])
+            subprocess.run(["pdftocairo", "-png", "-singlefile", "-scale-to", "360", first, os.path.join(d, "thumb")],
+                           check=True)
+            os.remove(first)
             name = os.path.splitext(os.path.basename(filename))[0]
-            name = re.sub(r"_\d{6}_\d{6}$", "", name)  # Samsung's export timestamp
+            name = re.sub(r"_\d{6}_\d{6}( \(\d+\))?$", "", name)  # Samsung's export timestamp, browser " (1)"
             meta = {"id": nid, "name": name, "created": time.time(), "source": os.path.basename(src), "info": info}
             with open(os.path.join(d, "meta.json"), "w") as f:
                 json.dump(meta, f)

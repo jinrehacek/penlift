@@ -7,7 +7,9 @@
 ink.json:
   {"background": "note.bg.pdf", "page_w": 1440,
    "pages": [{"strokes": [{"id", "tool": "pen"|"highlighter", "color": "#rrggbb",
-                           "alpha": 0..1, "width": float, "pts": [[x, y, pressure], ...]}]}]}
+                           "alpha": 0..1, "width": float, "pts": [[x, y, pressure], ...],
+                           "wf": [factor, ...] (optional: line width = width x factor at each point)}],
+              "paper": "#rrggbb" (optional: page color, painted under the highlights)}]}
 Coordinates are page units: the page is 1440 wide, y grows downwards.
 
 Script helpers (all take the loaded dict):
@@ -15,12 +17,15 @@ Script helpers (all take the loaded dict):
   delete(ink, ids) / move(ink, ids, dx, dy) / recolor(ink, ids, "#rrggbb")
   add(ink, page_index, pts, tool="pen", color="#001176", width=6.8, alpha=1.0)
 """
+import io
 import json
+import math
 import os
 import uuid
 
 import pikepdf
 
+import fountain
 import sdocx
 
 PAGE_W = 1440.0
@@ -37,27 +42,118 @@ def extract(src, out=None):
     note = sdocx.Note(src)
     base = stem(out or src)
     bg = base + ".bg.pdf"
-    with open(bg, "wb") as f:
-        f.write(note.files[note.pdf_name])
-    npdf = len(pikepdf.open(bg).pages)
+    npdf = _write_background(note, bg)
     pages = []
     for i in range(npdf):
         strokes = []
         for st in note.pages[i].strokes if i < len(note.pages) else []:
             r, g, b, a = st.rgba
-            strokes.append({
+            s = {
                 "id": _stroke_id(st),
                 "tool": "highlighter" if a < 1 else "pen",
                 "color": "#%02x%02x%02x" % (round(r * 255), round(g * 255), round(b * 255)),
                 "alpha": round(a, 3),
                 "width": round(st.width, 3),
                 "pts": [[round(x, 2), round(y, 2), round(p, 3)] for (x, y), p in zip(st.points, st.pressure)],
-            })
-        pages.append({"strokes": strokes})
+            }
+            if a == 1 and st.width > 0:  # Samsung's fountain pen: its own width at every point
+                ws = fountain.widths(st.points, st.pressure, st.tilt, st.times, st.width, st.tolerance,
+                                     st.tool_type == 2)
+                s["wf"] = [round(w / st.width, 3) for w in ws]
+            strokes.append(s)
+        paper = paper_color(note.pages[i]) if i < len(note.pages) else None
+        pages.append({"strokes": strokes, **({"paper": paper} if paper else {})})
     ink = {"background": os.path.basename(bg), "page_w": PAGE_W, "pages": pages}
     path = base + ".ink.json"
     save(ink, path)
     return path
+
+
+A4_W = 595.2756  # PDF points: paper pages of a note without a PDF are A4 wide
+TEMPLATE_SIZES = (12, 17, 28)  # narrow / medium / wide line height, in density units
+
+
+def paper_color(pg):
+    """The paper color of a page without a PDF ("#rrggbb"), or None for white / PDF pages.
+    It is painted under the highlights (by render.py and the editor), not into the background PDF."""
+    c = pg.bg_color & 0xFFFFFF
+    return None if pg.pdf or c == 0xFFFFFF else "#%06x" % c
+
+
+def _paper(pg, pt, h_pt):
+    """PDF content for a paper page: the built-in dot or line template (the color is painted separately).
+    Geometry follows Samsung's template drawing: density = page width / 360, row pitch =
+    size x 1.35 x density from a top inset of 10 x density, ink #010102 at 20 % over the paper."""
+    bg = [(pg.bg_color >> s & 255) / 255 for s in (16, 8, 0)]
+    out = []
+    t = pg.template
+    if 1 <= t <= 3 or 7 <= t <= 9:
+        dens = pg.w / 360
+        pitch = TEMPLATE_SIZES[(t - 1) % 3] * 1.35 * dens
+        sy = pitch / math.ceil(pitch)  # Samsung stretches a ceil(pitch)-high tile to the pitch
+        ink = [0.8 * c + 0.2 * v for c, v in zip(bg, (1 / 255, 1 / 255, 2 / 255))]
+        out.append("%.4f %.4f %.4f RG" % tuple(ink))
+        y = lambda yu: h_pt - yu * pt
+        if t >= 7:  # dots: zero-length round-capped segments
+            diam = 2 * dens
+            out.append("%.3f w 1 J" % (diam * pt))
+            hp = math.ceil(pitch) + 1.5 * dens
+            row = 10 * dens + diam / 2 * sy
+            while row < pg.h:
+                x = 0.0
+                while x < pg.w + diam:
+                    out.append("%.2f %.2f m %.2f %.2f l" % (x * pt, y(row), x * pt, y(row)))
+                    x += hp
+                out.append("S")
+                row += pitch
+        else:  # ruled lines
+            lw = max(0.5 * dens, 1) * sy
+            out.append("%.3f w 0 J" % (lw * pt))
+            row = 10 * dens + lw / 2
+            while row < pg.h:
+                out.append("0 %.2f m %.2f %.2f l S" % (y(row), pg.w * pt, y(row)))
+                row += pitch
+    return ("q " + "\n".join(out) + " Q").encode() if out else b""
+
+
+def _write_background(note, bg):
+    """One PDF page per note page. A PDF-backed page takes its page of the note's PDF (by the
+    stored index); a paper page becomes a page of its own size with its color and template.
+    Returns the page count."""
+    if note.pdf_name:
+        pdf = pikepdf.open(io.BytesIO(note.files[note.pdf_name]))
+        box = [float(v) for v in pdf.pages[0].mediabox] if len(pdf.pages) else None
+    else:
+        pdf, box = pikepdf.new(), None
+    pt = (box[2] - box[0]) / PAGE_W if box else A4_W / PAGE_W
+    used = [pg.pdf[0][1] for pg in note.pages if pg.pdf]
+    if used != list(range(len(used))):  # not simply the PDF in order: rebuild page by page (drops bookmarks)
+        src, pdf = pdf, pikepdf.new()
+        for pg in note.pages:
+            if pg.pdf and pg.pdf[0][1] < len(src.pages):
+                pdf.pages.append(src.pages[pg.pdf[0][1]])
+            else:
+                pdf.pages.append(_paper_page(pdf, pg, pt))
+    else:
+        pos = 0
+        for pg in note.pages:
+            if pg.pdf and pos < len(pdf.pages):
+                pos += 1
+            else:
+                pdf.pages.insert(pos, _paper_page(pdf, pg, pt))
+                pos += 1
+    if note.pdf_name and all(pg.pdf for pg in note.pages) and used == list(range(len(used))):
+        with open(bg, "wb") as f:  # nothing inserted: keep the PDF byte for byte
+            f.write(note.files[note.pdf_name])
+    else:
+        pdf.save(bg)
+    return len(pdf.pages)
+
+
+def _paper_page(pdf, pg, pt):
+    w, h = (pg.w or PAGE_W) * pt, (pg.h or PAGE_W * 1.414) * pt
+    return pikepdf.Page(pikepdf.Dictionary(Type=pikepdf.Name.Page, MediaBox=[0, 0, w, h],
+                                           Resources=pikepdf.Dictionary(), Contents=pdf.make_stream(_paper(pg, pt, h))))
 
 
 def from_pdf(src, out_base):

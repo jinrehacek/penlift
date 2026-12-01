@@ -75,16 +75,23 @@ def rgb(st):
     return tuple(int(c[i:i + 2], 16) / 255 for i in (0, 2, 4))
 
 
+def pen_widths(st):
+    """Line width at each point, page units: Samsung's fountain widths when the stroke has
+    them ("wf"), otherwise the pressure fit for strokes drawn here."""
+    if st.get("wf") and len(st["wf"]) == len(st["pts"]):
+        return [st["width"] * f for f in st["wf"]]
+    return [st["width"] * PEN_GAIN * (1 - PRESSURE_MIX + PRESSURE_MIX * p) for _, _, p in st["pts"]]
+
+
 def draw_pen(cr, st, s):
     pts = [(x * s, y * s) for x, y, _ in st["pts"]]
-    pres = [p for _, _, p in st["pts"]]
+    ws = pen_widths(st)
     cr.set_line_cap(cairo.LINE_CAP_ROUND)
     cr.set_source_rgba(*rgb(st), st["alpha"])
     n = len(pts)
     for j in range(max(1, n - 1)):
         k = min(j + 1, n - 1)
-        pr = (pres[j] + pres[k]) / 2
-        cr.set_line_width(st["width"] * s * PEN_GAIN * (1 - PRESSURE_MIX + PRESSURE_MIX * pr))
+        cr.set_line_width((ws[j] + ws[k]) / 2 * s)
         p0, p1, p2, p3 = pts[max(j - 1, 0)], pts[j], pts[k], pts[min(j + 2, n - 1)]
         cr.move_to(*p1)  # one Catmull-Rom segment per pressure step
         cr.curve_to(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6,
@@ -108,7 +115,8 @@ def main(src, out, pages=None, chapter=None):
     page_w = ink["page_w"]
     keep = set(pages) if pages is not None else None
     for i, page in enumerate(ink["pages"]):
-        if i >= len(pdf.pages) or not page["strokes"] or (keep is not None and i not in keep):
+        paper = page.get("paper")
+        if i >= len(pdf.pages) or not (page["strokes"] or paper) or (keep is not None and i not in keep):
             continue
         box = [float(v) for v in pdf.pages[i].mediabox]
         w, h = box[2] - box[0], box[3] - box[1]
@@ -117,6 +125,9 @@ def main(src, out, pages=None, chapter=None):
         pens = [st for st in page["strokes"] if st["tool"] != "highlighter"]
 
         def under(cr):
+            if paper:  # paper color first, under the highlights and the page's dots or lines
+                cr.set_source_rgb(*rgb({"color": paper}))
+                cr.paint()
             # one opaque group per color+alpha, then apply the alpha once: overlaps don't darken
             groups = {}
             for st in hls:
@@ -127,14 +138,17 @@ def main(src, out, pages=None, chapter=None):
                 for st in strokes:
                     draw_highlighter(cr, [(x * s, y * s) for x, y, _ in st["pts"]], st["width"] * s)
                 cr.pop_group_to_source()
+                if paper:  # Samsung blends highlights with Darken: the paper never gets lighter
+                    cr.set_operator(cairo.OPERATOR_DARKEN)
                 cr.paint_with_alpha(a)
+                cr.set_operator(cairo.OPERATOR_OVER)
 
         def over(cr):
             cr.set_line_join(cairo.LINE_JOIN_ROUND)
             for st in pens:
                 draw_pen(cr, st, s)
 
-        if hls:
+        if hls or paper:
             lay = layer(w, h, under)
             pdf.pages[i].add_underlay(lay.pages[0])
         if pens:

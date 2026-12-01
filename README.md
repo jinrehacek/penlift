@@ -10,7 +10,7 @@ Samsung Notes draws highlighters on top of the page with round ends. This tool d
 sdocx-ink serve                          # http://127.0.0.1:8765, notes kept in ~/.local/share/sdocx-ink
 ```
 
-Drop `.sdocx` exports (or any PDF) onto the page to add them. Each note opens in the editor; the card menu exports, renames or deletes it. Deleted notes move to `trash/` in the library folder.
+Drop `.sdocx` exports (or any PDF) onto the page to add them. Handwritten notes without a PDF work too: their pages get Samsung's paper color and dot or line template. Each note opens in the editor; the card menu exports, renames or deletes it. Deleted notes move to `trash/` in the library folder.
 
 It is a PWA: on `localhost` or over HTTPS, Chrome and Edge offer "Install app", which opens it in its own window.
 
@@ -74,14 +74,17 @@ ink.save(d, "note.ink.json")
 
 ## The .sdocx format
 
-These were reverse-engineered from one file (2,406 strokes). `sdocx.py` documents the byte layout.
+These were reverse-engineered from four notes, with help from the notes of prior work below. `sdocx.py` documents the byte layout.
 
-- A ZIP containing `note.note`, `pageIdInfo.dat` (page order), one `<uuid>.page` per page, and `media/` (background PDF).
+- A ZIP containing `note.note`, `pageIdInfo.dat` (page order), one `<uuid>.page` per page, and `media/` (background PDF if any; images as `.spi`).
+- The page header says which page of the PDF a page shows. A page without one is paper: a background color plus a built-in template (dots or lines).
 - Each stroke starts with a float64 point. Each following point is an int16 sign-magnitude x/y delta in 1/32 page units.
-- Four channels follow: pressure, time, tilt and orientation. Each is a float32 base plus int16 deltas; pressure, tilt and orientation deltas are /4096.
-- The trailer holds the ARGB color and the width. Highlighters have alpha below 255.
+- Four channels follow: pressure, time, tilt and orientation. Time is an int32 start plus unsigned int16 deltas in ms; the others are a float32 base plus int16 deltas /4096.
+- The trailer holds the ARGB color, the pen size and the pen's jitter tolerance. Strokes marked `04 04 8A` have no color field and are black. Highlighters have alpha below 255.
 - Each object ends with `SHA256(uuid + modified_time)`, which does not cover the stroke data. In-place edits therefore keep the file consistent, but re-importing into Samsung Notes is untested. This tool only exports.
 
-The pen width is `width × 0.45 × (0.5 + 0.5 × pressure)`, fitted by pixel comparison against Samsung's own PDF export.
+Fountain-pen width follows Samsung's own rules (`fountain.py`): pressure, pen tilt and stroke direction set each point's width, with a floor of a third of the pen size and smoothing over time. Against a 597 % screenshot from the tablet, the black ink area matches within 3 %. Strokes drawn in the editor use `width × 0.45 × (0.5 + 0.5 × pressure)`.
 
-Prior work: [twangodev/sdocx](https://github.com/twangodev/sdocx) and [bxff/samsung-notes-format](https://github.com/bxff/samsung-notes-format). No code from either is used here.
+Not supported yet: images, including handwriting converted to typeset formulas (stored in Samsung's `.spi` image codec), text boxes and shapes.
+
+Prior work: [twangodev/sdocx](https://github.com/twangodev/sdocx) (GPL) and [bxff/samsung-notes-format](https://github.com/bxff/samsung-notes-format). `fountain.py` is a Python port of the fountain-pen width rules from twangodev/sdocx; the page header and template rules also follow its notes. No other code is taken from either.
