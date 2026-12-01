@@ -954,14 +954,21 @@ function onPinch(e) {
   e.preventDefault();
   const root = $("#pages");
   if (!pinch) {
-    const r = root.getBoundingClientRect();
-    pinch = { k: 1, a: anchorAt(e.clientX, e.clientY), ox: e.clientX - r.left, oy: e.clientY - r.top, t: 0 };
+    const r = root.getBoundingClientRect(), cs = getComputedStyle(root);
+    pinch = { k: 1, a: anchorAt(e.clientX, e.clientY), ox: e.clientX - r.left, oy: e.clientY - r.top, t: 0,
+              pl: parseFloat(cs.paddingLeft) || 0, pr: parseFloat(cs.paddingRight) || 0 };
     root.style.transformOrigin = `${pinch.ox}px ${pinch.oy}px`;
     root.classList.add("pinching");
   }
   const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
   pinch.k = clampZoom(zoom * pinch.k * Math.exp(-dy * 0.01)) / zoom;
-  root.style.transform = `scale(${pinch.k})`;
+  // where the real layout will put the anchor: a page narrower than the window is centred, and the
+  // scroll position cannot pass the document edges. Slide the preview there now, not on release.
+  const W = zoom * pinch.k, cw = document.documentElement.clientWidth, inner = cw - pinch.pl - pinch.pr;
+  const pageLeft = W <= inner ? pinch.pl + (inner - W) / 2 : pinch.pl;
+  const docX = pageLeft + pinch.a.fx * W, docW = Math.max(cw, W + pinch.pl + pinch.pr);
+  const sx = Math.max(0, Math.min(docW - cw, docX - pinch.a.cx));
+  root.style.transform = `translateX(${(docX - sx - pinch.a.cx).toFixed(1)}px) scale(${pinch.k})`;
   $("#zlabel").textContent = Math.round(zoom * pinch.k / 9) + "%";
   clearTimeout(pinch.t);
   pinch.t = setTimeout(() => {
