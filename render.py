@@ -1,0 +1,130 @@
+"""Render ink over its background PDF: python3 render.py note.sdocx|note.ink.json out.pdf
+
+Pen ink goes on top of the page. Highlighters go *under* the text, with flat ends whose
+corners are slightly rounded (a band of the stroke's width, Minkowski-summed with a small disk).
+"""
+import io
+import math
+import sys
+
+import cairo
+import pikepdf
+
+import ink as inkmod
+
+PAGE_W = 1440.0
+PEN_GAIN = 0.45  # fitted against the Samsung PDF export (pages 57, 58, 63)
+PRESSURE_MIX = 0.5  # 0 = constant width, 1 = width proportional to pressure
+HL_CORNER = 0.18  # corner radius as a fraction of highlighter width (0 = sharp, 0.5 = round caps)
+HL_EXTEND = 0.25  # how far past each end point the band reaches, as a fraction of width
+
+
+def _clean(pts, min_d):
+    out = [pts[0]]
+    for p in pts[1:]:
+        if math.dist(p, out[-1]) >= min_d:
+            out.append(p)
+    if len(out) == 1:
+        out.append((pts[0][0] + min_d, pts[0][1]))
+    return out
+
+
+def draw_highlighter(cr, pts, width):
+    """Flat-ended band whose end corners are rounded with radius r."""
+    r = width * HL_CORNER
+    pts = _clean(pts, width * 0.15)
+    ends = []
+    for end, nxt in ((0, 1), (-1, -2)):
+        (x, y), (u, v) = pts[end], pts[nxt]
+        L = math.hypot(x - u, y - v) or 1
+        dx, dy = (x - u) / L, (y - v) / L
+        ext = width * HL_EXTEND - r
+        pts[end] = (x + dx * ext, y + dy * ext)
+        ends.append((pts[end], (-dy, dx)))
+    cr.set_line_cap(cairo.LINE_CAP_BUTT)
+    cr.set_line_join(cairo.LINE_JOIN_ROUND)
+    cr.set_line_width(width)
+    cr.move_to(*pts[0])
+    for p in pts[1:]:
+        cr.line_to(*p)
+    cr.stroke()
+    # end cap: a short line along the end edge, round-capped, adds r beyond the end with rounded corners
+    cr.set_line_cap(cairo.LINE_CAP_ROUND)
+    cr.set_line_width(2 * r)
+    h = width / 2 - r
+    for (x, y), (nx, ny) in ends:
+        cr.move_to(x + nx * h, y + ny * h)
+        cr.line_to(x - nx * h, y - ny * h)
+        cr.stroke()
+
+
+def rgb(st):
+    c = st["color"].lstrip("#")
+    return tuple(int(c[i:i + 2], 16) / 255 for i in (0, 2, 4))
+
+
+def draw_pen(cr, st, s):
+    pts = [(x * s, y * s) for x, y, _ in st["pts"]]
+    pres = [p for _, _, p in st["pts"]]
+    cr.set_line_cap(cairo.LINE_CAP_ROUND)
+    cr.set_source_rgba(*rgb(st), st["alpha"])
+    for j in range(max(1, len(pts) - 1)):
+        k = min(j + 1, len(pts) - 1)
+        pr = (pres[j] + pres[k]) / 2
+        cr.set_line_width(st["width"] * s * PEN_GAIN * (1 - PRESSURE_MIX + PRESSURE_MIX * pr))
+        cr.move_to(*pts[j])
+        cr.line_to(*pts[k])
+        cr.stroke()
+
+
+def layer(w, h, draw):
+    buf = io.BytesIO()
+    surf = cairo.PDFSurface(buf, w, h)
+    draw(cairo.Context(surf))
+    surf.finish()
+    return pikepdf.open(io.BytesIO(buf.getvalue()))  # caller keeps the Pdf alive
+
+
+def main(src, out):
+    path = inkmod.extract(src) if src.endswith(".sdocx") else src
+    ink = inkmod.load(path)
+    pdf = pikepdf.open(inkmod.background_path(path, ink))
+    page_w = ink["page_w"]
+    for i, page in enumerate(ink["pages"]):
+        if i >= len(pdf.pages) or not page["strokes"]:
+            continue
+        box = [float(v) for v in pdf.pages[i].mediabox]
+        w, h = box[2] - box[0], box[3] - box[1]
+        s = w / page_w
+        hls = [st for st in page["strokes"] if st["tool"] == "highlighter"]
+        pens = [st for st in page["strokes"] if st["tool"] != "highlighter"]
+
+        def under(cr):
+            # one opaque group per color+alpha, then apply the alpha once: overlaps don't darken
+            groups = {}
+            for st in hls:
+                groups.setdefault((st["color"], st["alpha"]), []).append(st)
+            for (_, a), strokes in groups.items():
+                cr.push_group()
+                cr.set_source_rgb(*rgb(strokes[0]))
+                for st in strokes:
+                    draw_highlighter(cr, [(x * s, y * s) for x, y, _ in st["pts"]], st["width"] * s)
+                cr.pop_group_to_source()
+                cr.paint_with_alpha(a)
+
+        def over(cr):
+            cr.set_line_join(cairo.LINE_JOIN_ROUND)
+            for st in pens:
+                draw_pen(cr, st, s)
+
+        if hls:
+            lay = layer(w, h, under)
+            pdf.pages[i].add_underlay(lay.pages[0])
+        if pens:
+            lay = layer(w, h, over)
+            pdf.pages[i].add_overlay(lay.pages[0])
+    pdf.save(out)
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:3])

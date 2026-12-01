@@ -1,0 +1,7 @@
+# personal notes and generated output never go in the repo
+*.sdocx
+*.pdf
+*.ink.json
+*.ink.json.*
+work/
+__pycache__/
