@@ -3,7 +3,8 @@
   sdocx-ink export note.sdocx [-o out.pdf] [--snap]   PDF with the ink drawn over the document
            [--chapter "Linear codes"] [--pages 30-41]  ...or only one chapter / page range
   sdocx-ink chapters note.sdocx                       list chapters (from the PDF bookmarks)
-  sdocx-ink edit   note.sdocx [--port 8765]           browser editor (move, delete, draw, recolor)
+  sdocx-ink serve  [--data DIR] [--host 0.0.0.0]     note library: upload, open, edit, export
+  sdocx-ink edit   note.sdocx [--port 8765]           browser editor for one file (no library)
   sdocx-ink extract note.sdocx                        write note.ink.json + note.bg.pdf only
 
 The first run on note.sdocx writes note.ink.json next to it; later runs reuse that file, so
@@ -48,6 +49,11 @@ def main():
     e.add_argument("--pages", help="export a page range, e.g. 30-41 (1-based, inclusive)")
     ch = sub.add_parser("chapters")
     ch.add_argument("src")
+    sv = sub.add_parser("serve", help="note library in the browser (upload, open, export)")
+    sv.add_argument("--data", help="library folder (default ~/.local/share/sdocx-ink, or $SDOCX_INK_DATA)")
+    sv.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to serve other devices; set SDOCX_INK_PASSWORD")
+    sv.add_argument("--port", type=int, default=8765)
+    sv.add_argument("--no-open", action="store_true")
     d = sub.add_parser("edit")
     d.add_argument("src")
     d.add_argument("--port", type=int, default=8765)
@@ -98,8 +104,11 @@ def main():
         print(out)
     elif a.cmd == "edit":
         import serve
-        sys.argv = ["serve", ink_path(a.src), "--port", str(a.port)] + (["--no-open"] if a.no_open else [])
-        serve.main()
+        serve.main([ink_path(a.src), "--port", str(a.port)] + (["--no-open"] if a.no_open else []))
+    elif a.cmd == "serve":
+        import serve
+        serve.main((["--data", a.data] if a.data else []) + ["--host", a.host, "--port", str(a.port)]
+                   + (["--no-open"] if a.no_open else []))
 
 
 if __name__ == "__main__":

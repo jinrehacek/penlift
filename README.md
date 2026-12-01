@@ -4,7 +4,23 @@ Export handwriting from Samsung Notes `.sdocx` files to clean PDFs, and edit the
 
 Samsung Notes draws highlighters on top of the page with round ends. This tool draws them under the text, with flat ends and slightly rounded corners. Pen ink is vector output, so it stays sharp at any zoom.
 
-## Use
+## Library
+
+```sh
+sdocx-ink serve                          # http://127.0.0.1:8765, notes kept in ~/.local/share/sdocx-ink
+```
+
+Drop `.sdocx` exports (or any PDF) onto the page to add them. Each note opens in the editor; the card menu exports, renames or deletes it. Deleted notes move to `trash/` in the library folder.
+
+### Self-hosting with Docker
+
+```sh
+docker compose up -d                     # or: podman build -t sdocx-ink . && podman run -p 8765:8765 -v ./data:/data -e SDOCX_INK_PASSWORD=... sdocx-ink
+```
+
+Notes live in `./data`. Set `SDOCX_INK_PASSWORD` in `compose.yaml`: the server then asks for it (HTTP Basic auth, any user name). Without a password, anyone who can reach the port can read and change your notes. Put it behind HTTPS (a reverse proxy or Tailscale) before exposing it beyond your network, since Basic auth sends the password with every request.
+
+## Command line
 
 ```sh
 sdocx-ink export note.sdocx              # writes note.pdf
@@ -18,7 +34,7 @@ sdocx-ink export note.sdocx --pages 56-63
 
 The first run writes `note.ink.json` (the strokes) and `note.bg.pdf` (the document) next to the `.sdocx`. Later runs reuse `note.ink.json`, so edits carry into every export. Delete it to start over from the `.sdocx`.
 
-Requires Python 3, `pikepdf`, `pycairo` and poppler's `pdftoppm` / `pdftotext`.
+Requires Python 3, `pikepdf`, `pycairo` and poppler (`pdftocairo`, `pdftotext`).
 
 ## Editor
 
@@ -32,9 +48,11 @@ Requires Python 3, `pikepdf`, `pycairo` and poppler's `pdftoppm` / `pdftotext`.
 | Shift while drawing a highlight | straight line |
 | Ctrl+Z, Ctrl+Shift+Z | undo, redo |
 | C | chapters sidebar: click to jump, hover a row to export that chapter |
+| 1-8, star button | favorite pens: use one, or save the current tool, color and width (right-click a favorite to remove it) |
+| W, F, +/-, Ctrl+0 | fit width, fit page, zoom steps, fit width (pinch near a preset snaps to it) |
 | Ctrl+S | save `note.ink.json` (the first save keeps `note.ink.json.orig`) |
 
-The magnet button turns text snap on: highlights that cover a single text line, including ones you draw afterwards, snap to that line. Turning it off restores them as drawn. The setting is saved with the note. Export writes `note.pdf`. Pinch or Ctrl+wheel zooms around the pointer; click the percentage to fit the width.
+The magnet button sets text snap. **Straight lines** snaps highlights that cover a single text line, including ones you draw afterwards. **Smart** (experimental) also turns scribbles into textbook-style highlights: a band per line over a paragraph, one box around a display formula. **Off** restores every highlight as drawn. The setting is saved with the note; favorite pens are saved for all notes.
 
 ## Scripting
 

@@ -18,11 +18,13 @@
 html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--fg);
   font: 13px/1.3 system-ui, sans-serif; }
 #bar { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 10; display: flex;
-  align-items: center; gap: 4px; padding: 5px 6px; max-width: calc(100vw - 20px); overflow-x: auto;
+  flex-wrap: wrap; justify-content: center; width: max-content; align-items: center; gap: 2px 3px; padding: 5px 6px; max-width: calc(100vw - 20px); overflow-x: auto;
   background: color-mix(in srgb, var(--bar) 88%, transparent); backdrop-filter: blur(12px);
-  border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.14), 0 1px 3px rgba(0,0,0,.08); }
+  border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.14), 0 1px 3px rgba(0,0,0,.08);
+  scrollbar-width: none; }
+#bar::-webkit-scrollbar { display: none; }
 .sep { width: 1px; align-self: stretch; margin: 4px 4px; background: var(--line); flex: none; }
-.ib { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0;
+.ib { flex: none; display: grid; place-items: center; width: 30px; height: 32px; padding: 0; border: 0;
   border-radius: 9px; background: transparent; color: var(--fg); cursor: pointer; }
 .ib:hover { background: var(--hover); }
 .ib.on { background: var(--accent); color: #fff; }
@@ -30,21 +32,24 @@ html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--fg
 .ib svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8;
   stroke-linecap: round; stroke-linejoin: round; }
 #swatches { display: flex; align-items: center; gap: 3px; padding: 0 2px; }
-.sw { flex: none; width: 18px; height: 18px; padding: 0; border-radius: 50%; cursor: pointer;
+.sw { flex: none; width: 16px; height: 16px; padding: 0; border-radius: 50%; cursor: pointer;
   border: 2px solid var(--bar); box-shadow: 0 0 0 1px var(--line); }
 .sw.on { box-shadow: 0 0 0 2px var(--accent); }
 .pick { position: relative; width: 18px; height: 18px; border-radius: 50%; overflow: hidden; flex: none;
   background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); box-shadow: 0 0 0 1px var(--line); }
 .pick input { position: absolute; inset: -6px; opacity: 0; cursor: pointer; }
 .wbox { display: flex; align-items: center; gap: 6px; padding: 0 6px; color: var(--muted); font-size: 12px; flex: none; }
-.wbox input { width: 84px; accent-color: var(--accent); }
+.wbox input { width: 64px; accent-color: var(--accent); }
 .wbox output { min-width: 26px; font-variant-numeric: tabular-nums; }
 #zlabel { min-width: 44px; text-align: center; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums;
   cursor: pointer; border-radius: 6px; padding: 4px 2px; flex: none; }
 #zlabel:hover { background: var(--hover); }
-#jump { flex: none; height: 30px; border: 0; border-radius: 9px; padding: 0 6px; background: transparent;
-  color: var(--fg); font: inherit; font-size: 12px; cursor: pointer; }
-#jump:hover { background: var(--hover); }
+.pagebox { flex: none; display: flex; align-items: center; gap: 4px; padding: 0 6px; color: var(--muted); font-size: 12px;
+  font-variant-numeric: tabular-nums; }
+#jump { width: 3.4em; height: 26px; border: 1px solid transparent; border-radius: 7px; padding: 0 4px; background: var(--hover);
+  color: var(--fg); font: inherit; font-size: 12px; text-align: center; -moz-appearance: textfield; }
+#jump::-webkit-inner-spin-button, #jump::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+#jump:focus { outline: none; border-color: var(--accent); }
 .primary { flex: none; height: 32px; padding: 0 12px 0 10px; display: flex; align-items: center; gap: 6px; border: 0;
   border-radius: 9px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
 .primary:hover { filter: brightness(1.08); }
@@ -53,7 +58,6 @@ html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--fg
   flex-direction: column; background: color-mix(in srgb, var(--bar) 94%, transparent); backdrop-filter: blur(12px);
   border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.14); overflow: hidden; }
 body.toc-open #toc { display: flex; }
-body.toc-open #pages { padding-left: 340px; }
 #toc h2 { margin: 0; padding: 12px 14px 8px; font-size: 12px; font-weight: 600; letter-spacing: .04em;
   text-transform: uppercase; color: var(--muted); }
 #toc .list { overflow-y: auto; padding: 0 6px 10px; }
@@ -72,6 +76,20 @@ body.toc-open #pages { padding-left: 340px; }
 #toc .row:hover .ex { visibility: visible; }
 #toc .ex:hover { background: var(--hover); color: var(--fg); }
 #toc .ex svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#favs { display: flex; align-items: center; gap: 2px; }
+.fav { position: relative; width: 26px; }
+.fav i { position: absolute; left: 7px; right: 7px; bottom: 4px; height: var(--fw, 2px); border-radius: 2px; background: var(--fc); }
+.fav svg { stroke: var(--fc); margin-bottom: 4px; }
+.fav.on { background: var(--hover); box-shadow: inset 0 0 0 1.5px var(--accent); }
+#zmenu { position: fixed; z-index: 11; display: none; min-width: 150px; padding: 4px; background: var(--bar);
+  border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.18); }
+#zmenu.open { display: block; }
+#zmenu button { display: flex; justify-content: space-between; width: 100%; padding: 6px 10px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--fg); font: inherit; font-size: 12.5px; cursor: pointer; text-align: left; }
+#zmenu button:hover { background: var(--hover); }
+#zmenu kbd { color: var(--muted); font: inherit; font-size: 11px; }
+#zmenu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
+#status a { color: var(--accent); }
 #status { position: fixed; right: 14px; bottom: 14px; z-index: 10; padding: 6px 10px; border-radius: 8px;
   background: var(--bar); border: 1px solid var(--line); color: var(--muted); font-size: 12px;
   box-shadow: 0 2px 8px rgba(0,0,0,.1); transition: opacity .3s; }
@@ -79,13 +97,13 @@ body.toc-open #pages { padding-left: 340px; }
 #status.dirty { color: var(--fg); }
 #status.dirty::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px;
   border-radius: 50%; background: #e3a008; vertical-align: 1px; }
-#pages { width: max-content; min-width: 100%; padding: 70px 56px 60vh; transform-origin: 0 0; }
+#pages { width: max-content; min-width: 100%; padding: 70px 24px 60vh; transform-origin: 0 0; }
 .page { position: relative; width: var(--pw, 900px); margin: 0 auto 14px; background: #fff; box-shadow: var(--page-shadow);
   content-visibility: auto; }  /* off-screen pages are not painted */
 #pages.pinching { will-change: transform; }
 .page img { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
 .page svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
-.page .num { position: absolute; left: -44px; top: 0; color: var(--muted); font-size: 12px; width: 36px; text-align: right; }
+.page .num { position: absolute; left: -40px; top: 0; color: var(--muted); font-size: 12px; width: 36px; text-align: right; }
 .page svg.under { pointer-events: none; }  /* highlights sit under the transparent text image: no blending needed */
 #live { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 5; }
 #live.hl { mix-blend-mode: multiply; }
@@ -95,12 +113,15 @@ body.erasing svg { cursor: cell; }
 </head>
 <body>
 <div id="bar">
+  <a class="ib" id="home" href="/" title="Library" hidden><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-6h4v6"/></svg></a>
   <button class="ib" id="tocbtn" title="Chapters (C)"><svg viewBox="0 0 24 24"><path d="M4 6h16"/><path d="M8 12h12"/><path d="M8 18h12"/><path d="M4 12h.01"/><path d="M4 18h.01"/></svg></button>
   <div class="sep"></div>
   <button class="ib" data-tool="select" title="Select and move (V)&#10;click · Shift+click adds · drag empty space to box-select · arrows nudge"><svg viewBox="0 0 24 24"><path d="M5 3l13 7.5-5.5 1.7L10.5 18z"/><path d="M13.5 12.5l4 4"/></svg></button>
   <button class="ib" data-tool="pen" title="Pen (P)"><svg viewBox="0 0 24 24"><path d="M15 5l4 4"/><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg></button>
   <button class="ib" data-tool="highlighter" title="Highlighter (H) · hold Shift for a straight line"><svg viewBox="0 0 24 24"><path d="M9 11l6-6 4 4-6 6"/><path d="M9 11l-3 4 3 3 4-3"/><path d="M6 15l-3 4h5"/></svg></button>
   <button class="ib" data-tool="eraser" title="Stroke eraser (E)"><svg viewBox="0 0 24 24"><path d="M8 20h12"/><path d="M4.5 15.5l9-9a2 2 0 012.8 0l3.2 3.2a2 2 0 010 2.8L13 19H8z"/><path d="M9 11l5 5"/></svg></button>
+  <div id="favs" title="Favorite pens: click to use (keys 1-8), right-click to remove"></div>
+  <button class="ib" id="favadd" title="Save the current pen as a favorite"><svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg></button>
   <div class="sep"></div>
   <div id="swatches"></div>
   <label class="wbox" title="Width of new strokes, or of the selection"><input id="width" type="range" min="0.5" max="60" step="0.5"><output id="wval"></output></label>
@@ -110,14 +131,15 @@ body.erasing svg { cursor: cell; }
   <button class="ib" id="del" title="Delete selection (Del)"><svg viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/></svg></button>
   <div class="sep"></div>
   <button class="ib" id="zout" title="Zoom out (Ctrl+wheel / pinch)"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
-  <span id="zlabel" title="Fit width">100%</span>
+  <span id="zlabel" title="Zoom presets">100%</span>
   <button class="ib" id="zin" title="Zoom in"><svg viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
-  <select id="jump" title="Go to page"></select>
+  <label class="pagebox" title="Go to page (type a number, Enter)"><input id="jump" type="number" min="1" inputmode="numeric"><span id="pagecount"></span></label>
   <div class="sep"></div>
   <button class="ib" id="snap" title="Snap straight highlights onto the text lines"><svg viewBox="0 0 24 24"><path d="M6 4v7a6 6 0 0012 0V4"/><path d="M6 8h4"/><path d="M14 8h4"/><path d="M3 21h18"/></svg></button>
   <button class="ib" id="save" title="Save (Ctrl+S)"><svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7"/><path d="M8 20v-6h8v6"/></svg></button>
   <button class="primary" id="export" title="Export PDF"><svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>Export</button>
 </div>
+<div id="zmenu"></div>
 <aside id="toc"><h2>Chapters</h2><div class="list"></div></aside>
 <div id="status"></div>
 <canvas id="live"></canvas>
@@ -151,10 +173,9 @@ const status = (t, sticky = false) => {
 function refreshButtons() {
   $("#undo").disabled = !undoStack.length; $("#redo").disabled = !redoStack.length;
   $("#del").disabled = !sel.ids.size;
-  const on = !!(INK && INK.snap);
-  $("#snap").classList.toggle("on", on);
-  $("#snap").title = on ? "Text snap is ON: highlights snap to the text line (click to turn off and restore as drawn)"
-                        : "Text snap is OFF (click to snap highlights onto the text lines, including new ones)";
+  const mode = snapMode();
+  $("#snap").classList.toggle("on", !!mode);
+  $("#snap").title = "Text snap: " + ({ lines: "straight lines", smart: "smart (experimental)" }[mode] || "off");
 }
 const setDirty = (d) => { dirty = d; status(d ? "unsaved changes" : "saved"); refreshButtons(); if (CH.length) tocCounts(); };
 
@@ -328,15 +349,15 @@ function liveAdd(d) {
   L.drawn = P.length;
 }
 async function snapNew(pi, s) {
-  const r = await fetch("/snapstroke", { method: "POST", body: JSON.stringify({ page: pi, stroke: s }) });
+  const r = await fetch("snapstroke", { method: "POST", body: JSON.stringify({ page: pi, stroke: s, mode: snapMode() }) });
   if (!r.ok) return;
-  const n = (await r.json()).stroke;
-  if (!n) return;  // not a single-line straight highlight: keep as drawn
+  const parts = (await r.json()).strokes;
+  if (!parts || !parts.length) return;  // nothing to snap to: keep as drawn
   const list = INK.pages[pi].strokes, k = list.indexOf(s);
   if (k < 0) return;  // undone or erased meanwhile
-  list[k] = n;
+  list.splice(k, 1, ...parts);
   for (const e of pages[pi].div.querySelectorAll(`[data-id="${s.id}"]`)) e.remove();
-  appendStroke(pi, n);
+  for (const p of parts) appendStroke(pi, p);
 }
 function appendStroke(pi, s) {
   const pg = pages[pi];
@@ -350,7 +371,7 @@ function appendStroke(pi, s) {
 let CH = [];
 const EXPORT_ICON = '<svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>';
 async function initToc() {
-  try { CH = await (await fetch("/chapters")).json(); } catch { CH = []; }
+  try { CH = await (await fetch("chapters")).json(); } catch { CH = []; }
   const list = $("#toc .list"); list.replaceChildren();
   if (!CH.length) { list.innerHTML = '<div class="row"><span class="t">This PDF has no bookmarks.</span></div>'; }
   for (const c of CH) {
@@ -401,8 +422,13 @@ function toggleToc() {
 async function exportPdf(chapter) {
   if (dirty && !(await save())) return;
   status(chapter ? `exporting “${chapter.title}”…` : "exporting…", true);
-  const r = await fetch("/export", { method: "POST", body: JSON.stringify({ chapter: chapter ? chapter.index : null }) });
-  status(r.ok ? "exported → " + (await r.json()).pdf : "export failed", true);
+  const r = await fetch("export", { method: "POST", body: JSON.stringify({ chapter: chapter ? chapter.index : null }) });
+  if (!r.ok) { status("export failed", true); return; }
+  const j = await r.json();
+  if (j.download) {
+    const a = document.createElement("a"); a.href = j.url; a.download = j.name; document.body.appendChild(a); a.click(); a.remove();
+    status("downloaded " + j.name);
+  } else status("exported → " + j.pdf, true);
 }
 
 // ---------- undo ----------
@@ -532,7 +558,7 @@ function onUp(pi, e) {
     INK.pages[pi].strokes.push(d.s);
     appendStroke(pi, d.s);  // just this stroke, not the whole page
     requestAnimationFrame(() => { liveClear(); live.cv.classList.remove("hl"); });
-    if (d.s.tool === "highlighter" && INK.snap) snapNew(pi, d.s);
+    if (d.s.tool === "highlighter" && snapMode()) snapNew(pi, d.s);
   }
 }
 function eraseAt(pi, x, y) {
@@ -550,20 +576,57 @@ function setTool(t) {
   document.body.classList.toggle("drawing", t === "pen" || t === "highlighter");
   document.body.classList.toggle("erasing", t === "eraser");
   if (t === "pen" || t === "highlighter") { $("#width").value = width[t]; $("#wval").textContent = width[t]; }
+  markFav();
+}
+function setColor(c) {
+  color = c;
+  $("#swatches").querySelectorAll(".sw").forEach(x => x.classList.toggle("on", x.title === c));
+  markFav();
+}
+// ---------- favorite pens (saved on the server, shared by all notes) ----------
+let FAVS = [], SETTINGS = {};
+const TOOL_ICON = { pen: "M15 5l4 4|M4 20l1-5L16 4l4 4L9 19z", highlighter: "M9 11l6-6 4 4-6 6|M9 11l-3 4 3 3 4-3|M6 15l-3 4h5" };
+async function loadSettings() {
+  try { SETTINGS = await (await fetch("/api/settings")).json(); } catch { SETTINGS = {}; }
+  FAVS = SETTINGS.favorites || [
+    { tool: "pen", color: "#001176", width: 6.8 }, { tool: "pen", color: "#138416", width: 6.8 },
+    { tool: "pen", color: "#d41111", width: 6.8 }, { tool: "highlighter", color: "#fcf519", width: 34 },
+    { tool: "highlighter", color: "#ff9e61", width: 36 }];
+  renderFavs();
+}
+function saveFavs() {
+  SETTINGS.favorites = FAVS;
+  fetch("/api/settings", { method: "POST", body: JSON.stringify(SETTINGS) }).catch(() => status("could not save favorites"));
+}
+function renderFavs() {
+  const box = $("#favs"); box.replaceChildren();
+  FAVS.forEach((f, i) => {
+    const b = document.createElement("button");
+    b.className = "ib fav"; b.title = `${f.tool} ${f.color} · width ${f.width}  (key ${i + 1}, right-click removes)`;
+    b.style.setProperty("--fc", f.color);
+    b.style.setProperty("--fw", Math.max(2, Math.min(6, f.width / (f.tool === "highlighter" ? 6 : 2))) + "px");
+    b.innerHTML = '<svg viewBox="0 0 24 24">' + TOOL_ICON[f.tool].split("|").map(d => `<path d="${d}"/>`).join("") + "</svg><i></i>";
+    b.onclick = () => useFav(f);
+    b.oncontextmenu = (e) => { e.preventDefault(); FAVS.splice(i, 1); renderFavs(); saveFavs(); status("favorite removed"); };
+    f.el = b; box.appendChild(b);
+  });
+  markFav();
+}
+function useFav(f) {
+  width[f.tool] = f.width; setTool(f.tool); setColor(f.color);
+}
+function markFav() {
+  for (const f of FAVS) if (f.el) f.el.classList.toggle("on", tool === f.tool && color === f.color && width[f.tool] === f.width);
 }
 function buildSwatches() {
   const seen = new Map();
   for (const p of INK.pages) for (const s of p.strokes) seen.set(s.color, (seen.get(s.color) || 0) + 1);
-  const cols = [...new Set([...[...seen].sort((a, b) => b[1] - a[1]).map(c => c[0]), ...DEFAULT_COLORS])].slice(0, 9);
+  const cols = [...new Set([...[...seen].sort((a, b) => b[1] - a[1]).map(c => c[0]), ...DEFAULT_COLORS])].slice(0, 7);
   const box = $("#swatches"); box.replaceChildren();
   for (const c of cols) {
     const b = document.createElement("button");
     b.className = "sw" + (c === color ? " on" : ""); b.style.background = c; b.title = c;
-    b.onclick = () => {
-      color = c;
-      box.querySelectorAll(".sw").forEach(x => x.classList.toggle("on", x === b));
-      applyToSelection(s => { s.color = c; });
-    };
+    b.onclick = () => { setColor(c); applyToSelection(s => { s.color = c; }); };
     box.appendChild(b);
   }
   const wrap = document.createElement("label"); wrap.className = "pick"; wrap.title = "Custom color";
@@ -584,7 +647,7 @@ function sharpen(pg) {
   pg.loading = dpi;
   const im = new Image();
   im.onload = () => { if (dpi > pg.dpi) { pg.dpi = dpi; pg.div.querySelector("img").src = im.src; } };
-  im.src = `/bg/${pg.i}.png?dpi=${dpi}`;
+  im.src = `bg/${pg.i}.png?dpi=${dpi}`;
 }
 // the page under (cx, cy) and the fractional position of that point on it
 function anchorAt(cx, cy) {
@@ -597,11 +660,60 @@ function anchorAt(cx, cy) {
   const r = best.div.getBoundingClientRect();
   return { pg: best, fx: (cx - r.left) / r.width, fy: (cy - r.top) / r.height, cx, cy };
 }
+// zoom presets: fit width, fit page, and fixed steps (100% = 900 px wide)
+const STEPS = [25, 33, 50, 67, 75, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400].map(p => p * 9);
+let zoomMode = null;  // "width" | "page" | null: fit modes follow window resizes
+const fitWidth = () => clampZoom(document.documentElement.clientWidth - 48);
+function fitPage() {
+  const a = pages.length ? anchorAt(innerWidth / 2, innerHeight / 2).pg : null;
+  const ratio = a ? a.wpt / (META.sizes[a.i][3] - META.sizes[a.i][1]) : 612 / 792;
+  return clampZoom((innerHeight - 76 - 12) * ratio);
+}
+function zoomTo(kind) {
+  zoomMode = kind === "width" || kind === "page" ? kind : null;
+  if (kind === "width") setZoom(fitWidth(), innerWidth / 2, 80);
+  else if (kind === "page") {
+    const a = anchorAt(innerWidth / 2, innerHeight / 2);
+    setZoom(fitPage());
+    const r = a.pg.div.getBoundingClientRect(); scrollBy(r.left + r.width / 2 - innerWidth / 2, r.top - 70);
+  } else setZoom(kind);
+}
+function zoomStep(dir) {
+  const levels = [...new Set([...STEPS, fitWidth(), fitPage()].map(Math.round))].sort((a, b) => a - b);
+  const next = dir > 0 ? levels.find(l => l > zoom * 1.02) : levels.reverse().find(l => l < zoom / 1.02);
+  if (!next) return;
+  zoomMode = Math.abs(next - fitWidth()) < 2 ? "width" : Math.abs(next - fitPage()) < 2 ? "page" : null;
+  if (zoomMode === "page") zoomTo("page"); else setZoom(next);
+}
+// a pinch that ends close to a preset lands exactly on it
+function snapZoom(z) {
+  for (const [c, mode] of [[fitWidth(), "width"], [fitPage(), "page"], [900, null]])
+    if (Math.abs(z / c - 1) < 0.06) return [c, mode];
+  return [z, null];
+}
+function zoomLabel() {
+  return zoomMode === "width" ? "Fit width" : zoomMode === "page" ? "Fit page" : Math.round(zoom / 9) + "%";
+}
+function openZoomMenu() {
+  const m = $("#zmenu"), r = $("#zlabel").getBoundingClientRect();
+  const items = [["Fit width", "W", () => zoomTo("width")], ["Fit page", "F", () => zoomTo("page")], null,
+    ...[50, 75, 100, 125, 150, 200, 300, 400].map(p => [p + "%", p === 100 ? "" : "", () => zoomTo(p * 9)])];
+  m.replaceChildren();
+  for (const it of items) {
+    if (!it) { m.appendChild(document.createElement("hr")); continue; }
+    const b = document.createElement("button");
+    b.innerHTML = `<span>${it[0]}</span><kbd>${it[1]}</kbd>`;
+    b.onclick = () => { m.classList.remove("open"); it[2](); };
+    m.appendChild(b);
+  }
+  m.style.left = Math.max(8, r.left + r.width / 2 - 75) + "px"; m.style.top = (r.bottom + 8) + "px";
+  m.classList.add("open");
+}
 function setZoom(z, cx = innerWidth / 2, cy = innerHeight / 2, anchor = null) {
   const a = anchor || (pages.length ? anchorAt(cx, cy) : null);
   zoom = clampZoom(z);
   document.documentElement.style.setProperty("--pw", zoom + "px");
-  $("#zlabel").textContent = Math.round(zoom / 9) + "%";
+  $("#zlabel").textContent = zoomLabel();
   for (const pg of pages) if (pg.near) sharpen(pg);
   if (!a) return;
   const r = a.pg.div.getBoundingClientRect();  // forces the new layout
@@ -627,18 +739,22 @@ function onPinch(e) {
   pinch.t = setTimeout(() => {
     const p = pinch; pinch = null;
     root.style.transform = ""; root.classList.remove("pinching");
-    setZoom(zoom * p.k, p.a.cx, p.a.cy, p.a);
+    const [z, mode] = snapZoom(zoom * p.k);
+    zoomMode = mode;
+    setZoom(z, p.a.cx, p.a.cy, p.a);
   }, 150);
 }
 async function save() {
-  const r = await fetch("/ink", { method: "POST", body: JSON.stringify(INK) });
+  const r = await fetch("ink", { method: "POST", body: JSON.stringify(INK) });
   if (!r.ok) { status("save failed"); return false; }
   setDirty(false); return true;
 }
 
 async function init() {
-  const r = await (await fetch("/ink")).json();
+  const r = await (await fetch("ink")).json();
   INK = r.ink; META = r.meta; PW = INK.page_w;
+  if (META.library) $("#home").hidden = false;
+  loadSettings();
   document.title = META.name.replace(/\.ink\.json$/, "") + " – ink";
   const root = $("#pages"), jump = $("#jump");
   const io = new IntersectionObserver(es => es.forEach(en => {
@@ -663,18 +779,21 @@ async function init() {
     svg.addEventListener("pointerup", e => onUp(i, e));
     svg.addEventListener("pointercancel", e => onUp(i, e));
     renderPage(i);
-    const n = INK.pages[i].strokes.length;
-    const o = document.createElement("option"); o.value = i + 1;
-    o.textContent = `page ${i + 1}` + (n ? `  (${n})` : ""); jump.appendChild(o);
   });
-  jump.onchange = () => document.getElementById("p" + jump.value).scrollIntoView({ block: "start" });
+  jump.max = pages.length; jump.value = 1; $("#pagecount").textContent = "/ " + pages.length;
+  jump.onchange = () => {
+    const n = Math.max(1, Math.min(pages.length, parseInt(jump.value, 10) || 1));
+    const r = pages[n - 1].div.getBoundingClientRect(); scrollBy(0, r.top - 70); jump.blur();
+  };
+  jump.onkeydown = (e) => { if (e.key === "Escape") jump.blur(); };
+  jump.onfocus = () => jump.select();
   liveInit(); buildSwatches(); setTool("select"); setZoom(zoom); status("loaded");
   initToc().then(() => { $("#tocbtn").classList.toggle("on", document.body.classList.contains("toc-open")); tocCurrent(); });
   $("#wval").textContent = $("#width").value = width.pen;
   let ticking = false;
   addEventListener("scroll", () => {
     if (ticking) return; ticking = true;
-    requestAnimationFrame(() => { ticking = false; jump.value = pages.indexOf(anchorAt(innerWidth / 2, innerHeight / 3).pg) + 1; tocCurrent(); });
+    requestAnimationFrame(() => { ticking = false; if (document.activeElement !== jump) jump.value = pages.indexOf(anchorAt(innerWidth / 2, innerHeight / 3).pg) + 1; tocCurrent(); });
   }, { passive: true });
 }
 
@@ -687,29 +806,72 @@ $("#width").onchange = () => {
 $("#undo").onclick = () => swap(undoStack, redoStack);
 $("#redo").onclick = () => swap(redoStack, undoStack);
 $("#del").onclick = deleteSelection;
-$("#zin").onclick = () => setZoom(zoom * 1.25);
-$("#zout").onclick = () => setZoom(zoom / 1.25);
-$("#zlabel").onclick = () => setZoom(Math.min(innerWidth - 120, 1100));
+$("#zin").onclick = () => zoomStep(1);
+$("#zout").onclick = () => zoomStep(-1);
+$("#zlabel").onclick = (e) => { e.stopPropagation(); $("#zmenu").classList.contains("open") ? $("#zmenu").classList.remove("open") : openZoomMenu(); };
+addEventListener("click", (e) => { if (!e.target.closest("#zmenu")) $("#zmenu").classList.remove("open"); });
+addEventListener("resize", () => { if (zoomMode) zoomTo(zoomMode); });
 $("#save").onclick = save;
-$("#snap").onclick = async () => {
-  const k = INK.snap ? "unsnap" : "snap";
-  INK.snap = k === "snap";
-  status(k === "snap" ? "snapping…" : "unsnapping…", true);
-  const r = await fetch("/" + k, { method: "POST", body: JSON.stringify(INK) });
-  if (!r.ok) { status(k + " failed"); return; }
-  const j = await r.json();
-  undoStack.push({ pi: -1, data: JSON.stringify(INK.pages.map(p => p.strokes)) }); redoStack = [];
+// text snap modes: off | "lines" (straight single-line highlights) | "smart" (also scribbles over
+// formulas and blocks of text, experimental). Switching mode unsnaps, then snaps with the new mode.
+const snapMode = () => (INK && INK.snap === true ? "lines" : (INK && INK.snap) || false);
+$("#snap").onclick = (e) => {
+  e.stopPropagation();
+  const m = $("#zmenu"), r = $("#snap").getBoundingClientRect(), cur = snapMode();
+  m.replaceChildren();
+  for (const [label, val, hint] of [["Off", false, "as drawn"], ["Straight lines", "lines", "1 line"], ["Smart", "smart", "experimental"]]) {
+    const b = document.createElement("button");
+    b.innerHTML = `<span>${cur === val ? "✓ " : ""}${label}</span><kbd>${hint}</kbd>`;
+    b.onclick = () => { m.classList.remove("open"); setSnap(val); };
+    m.appendChild(b);
+  }
+  m.style.left = Math.max(8, r.left + r.width / 2 - 75) + "px"; m.style.top = (r.bottom + 8) + "px";
+  m.classList.add("open");
+};
+async function setSnap(mode) {
+  if (mode === snapMode()) return;
+  status("snapping…", true);
+  const before = JSON.stringify(INK.pages.map(p => p.strokes));
+  let ink = INK;
+  if (snapMode()) {  // restore as drawn first
+    const r = await fetch("unsnap", { method: "POST", body: JSON.stringify(ink) });
+    if (!r.ok) { status("snap failed"); return; }
+    ink = (await r.json()).ink;
+  }
+  ink.snap = mode;
+  let msg = "text snap off: highlights as drawn";
+  if (mode) {
+    const r = await fetch("snap?mode=" + mode, { method: "POST", body: JSON.stringify(ink) });
+    if (!r.ok) { status("snap failed"); return; }
+    const j = await r.json(); ink = j.ink; msg = j.msg;
+  }
+  const j = { ink, msg };
+  undoStack.push({ pi: -1, data: before }); redoStack = [];
   INK = j.ink; sel.ids.clear(); INK.pages.forEach((_, i) => renderPage(i));
   setDirty(true); status(j.msg + " · unsaved");
 };
 $("#export").onclick = () => exportPdf(null);
+$("#favadd").onclick = () => {
+  const t = tool === "highlighter" ? "highlighter" : "pen";
+  const f = { tool: t, color, width: width[t] };
+  if (FAVS.some(x => x.tool === f.tool && x.color === f.color && x.width === f.width)) { status("already a favorite"); return; }
+  FAVS = [...FAVS, f].slice(-8).map(({ el, ...x }) => x); renderFavs(); saveFavs(); status("favorite saved");
+};
 $("#tocbtn").onclick = toggleToc;
 addEventListener("wheel", e => { if (e.ctrlKey) onPinch(e); },
                  { passive: false });
 addEventListener("keydown", e => {
   if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
-  if (mod && k === "z") { e.preventDefault(); e.shiftKey ? swap(redoStack, undoStack) : swap(undoStack, redoStack); }
+  if (mod && (k === "=" || k === "+")) { e.preventDefault(); zoomStep(1); }
+  else if (mod && k === "-") { e.preventDefault(); zoomStep(-1); }
+  else if (mod && k === "0") { e.preventDefault(); zoomTo("width"); }
+  else if (!mod && (k === "+" || k === "=")) zoomStep(1);
+  else if (!mod && k === "-") zoomStep(-1);
+  else if (!mod && k === "w") zoomTo("width");
+  else if (!mod && k === "f") zoomTo("page");
+  else if (!mod && /^[1-8]$/.test(k) && FAVS[+k - 1]) useFav(FAVS[+k - 1]);
+  else if (mod && k === "z") { e.preventDefault(); e.shiftKey ? swap(redoStack, undoStack) : swap(undoStack, redoStack); }
   else if (mod && k === "y") { e.preventDefault(); swap(redoStack, undoStack); }
   else if (mod && k === "s") { e.preventDefault(); save(); }
   else if (mod && k === "a" && sel.page >= 0) { e.preventDefault(); select(sel.page, INK.pages[sel.page].strokes.map(s => s.id)); }

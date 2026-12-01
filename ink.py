@@ -60,6 +60,18 @@ def extract(src, out=None):
     return path
 
 
+def from_pdf(src, out_base):
+    """Start an empty ink layer over any PDF: writes out_base.bg.pdf and out_base.ink.json."""
+    bg = out_base + ".bg.pdf"
+    with open(src, "rb") as f, open(bg, "wb") as g:
+        g.write(f.read())
+    n = len(pikepdf.open(bg).pages)
+    ink = {"background": os.path.basename(bg), "page_w": PAGE_W, "pages": [{"strokes": []} for _ in range(n)]}
+    path = out_base + ".ink.json"
+    save(ink, path)
+    return path
+
+
 def _stroke_id(st):
     # the object UUID sits shortly before the stroke record
     d = bytes(st.data[max(0, st.start - 1200): st.start])

@@ -5,3 +5,4 @@
 *.ink.json.*
 work/
 __pycache__/
+data/

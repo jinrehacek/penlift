@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ink library</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<style>
+:root {
+  --bg: #f3f3f5; --card: #ffffff; --fg: #1c1c22; --muted: #6b6b76; --line: #dcdce2; --hover: rgba(0,0,0,.05);
+  --accent: #2f6fed; --shadow: 0 1px 3px rgba(0,0,0,.08), 0 4px 16px rgba(0,0,0,.05); --danger: #c62828;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #1b1c20; --card: #25262b; --fg: #e8e8ec; --muted: #9a9aa6; --line: #36373e; --hover: rgba(255,255,255,.06);
+          --accent: #6b9bff; --shadow: 0 1px 3px rgba(0,0,0,.4), 0 4px 16px rgba(0,0,0,.3); --danger: #ef6b6b; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--fg); font: 14px/1.4 system-ui, sans-serif; }
+header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; padding: 14px 24px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+header img { width: 28px; height: 28px; }
+header h1 { margin: 0; font-size: 17px; font-weight: 650; }
+header .grow { flex: 1; }
+#q { width: min(280px, 40vw); height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px;
+  background: var(--card); color: var(--fg); font: inherit; }
+.btn { height: 34px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 9px;
+  background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.btn:hover { filter: brightness(1.08); }
+.btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+main { padding: 24px; }
+#grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 22px; }
+.card { position: relative; display: flex; flex-direction: column; border-radius: 12px; background: var(--card);
+  box-shadow: var(--shadow); overflow: hidden; cursor: pointer; transition: transform .12s, box-shadow .12s; text-decoration: none; color: inherit; }
+.card:hover { transform: translateY(-2px); box-shadow: 0 2px 6px rgba(0,0,0,.1), 0 10px 28px rgba(0,0,0,.1); }
+.thumb { aspect-ratio: 612 / 792; background: #fff center / cover no-repeat; border-bottom: 1px solid var(--line); }
+.meta { padding: 10px 12px 12px; }
+.name { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub { margin-top: 2px; color: var(--muted); font-size: 12px; }
+.more { position: absolute; top: 8px; right: 8px; width: 30px; height: 30px; display: grid; place-items: center; border: 0;
+  border-radius: 8px; background: color-mix(in srgb, var(--card) 85%, transparent); color: var(--fg); cursor: pointer;
+  opacity: 0; transition: opacity .12s; box-shadow: var(--shadow); }
+.card:hover .more, .more:focus { opacity: 1; }
+.more svg { width: 16px; height: 16px; fill: currentColor; }
+.menu { position: fixed; z-index: 20; min-width: 160px; padding: 4px; background: var(--card); border: 1px solid var(--line);
+  border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.18); }
+.menu button { display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--fg); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.menu button:hover { background: var(--hover); }
+.menu button.danger { color: var(--danger); }
+.empty { grid-column: 1 / -1; padding: 80px 20px; text-align: center; color: var(--muted); border: 2px dashed var(--line); border-radius: 16px; }
+.empty b { display: block; color: var(--fg); font-size: 16px; margin-bottom: 6px; }
+#drop { position: fixed; inset: 0; z-index: 30; display: none; place-items: center; background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border: 3px dashed var(--accent); font-size: 20px; font-weight: 600; color: var(--accent); }
+body.dragging #drop { display: grid; }
+#toast { position: fixed; right: 16px; bottom: 16px; z-index: 40; padding: 8px 12px; border-radius: 9px; background: var(--card);
+  border: 1px solid var(--line); box-shadow: var(--shadow); font-size: 13px; color: var(--muted); }
+#toast:empty { display: none; }
+.card.uploading .thumb { display: grid; place-items: center; color: var(--muted); font-size: 12px; }
+.bar { height: 3px; background: var(--accent); width: 0; transition: width .2s; }
+</style>
+</head>
+<body>
+<header>
+  <img src="/icon.svg" alt="">
+  <h1>Ink library</h1>
+  <div class="grow"></div>
+  <input id="q" type="search" placeholder="Search notes" aria-label="Search notes">
+  <button class="btn" id="up"><svg viewBox="0 0 24 24"><path d="M12 20V9"/><path d="M7 14l5-5 5 5"/><path d="M5 4h14"/></svg>Upload</button>
+  <input id="file" type="file" accept=".sdocx,.pdf" multiple hidden>
+</header>
+<main><div id="grid"></div></main>
+<div id="drop">Drop .sdocx or .pdf files to add them</div>
+<div id="toast"></div>
+<script>
+"use strict";
+const $ = (q) => document.querySelector(q);
+let NOTES = [];
+let toastTimer = 0;
+const toast = (t, ms = 3000) => { $("#toast").textContent = t; clearTimeout(toastTimer); if (ms) toastTimer = setTimeout(() => $("#toast").textContent = "", ms); };
+
+function ago(t) {
+  const s = Date.now() / 1000 - t;
+  if (s < 60) return "just now";
+  if (s < 3600) return Math.floor(s / 60) + " min ago";
+  if (s < 86400) return Math.floor(s / 3600) + " h ago";
+  if (s < 86400 * 30) return Math.floor(s / 86400) + " d ago";
+  return new Date(t * 1000).toLocaleDateString();
+}
+async function load() {
+  NOTES = await (await fetch("/api/notes")).json();
+  render();
+}
+function render() {
+  const q = $("#q").value.trim().toLowerCase();
+  const grid = $("#grid"); grid.replaceChildren();
+  const list = NOTES.filter(n => !q || n.name.toLowerCase().includes(q));
+  if (!list.length) {
+    const e = document.createElement("div"); e.className = "empty";
+    e.innerHTML = NOTES.length ? "<b>No notes match</b>" : "<b>No notes yet</b>Drop Samsung Notes .sdocx exports or any PDF here, or use Upload.";
+    grid.appendChild(e); return;
+  }
+  for (const n of list) {
+    const a = document.createElement("a"); a.className = "card"; a.href = `/n/${n.id}/`;
+    a.innerHTML = `<div class="thumb"></div><div class="meta"><div class="name"></div><div class="sub"></div></div>
+      <button class="more" title="More"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>`;
+    a.querySelector(".thumb").style.backgroundImage = `url(/api/notes/${n.id}/thumb.png)`;
+    a.querySelector(".name").textContent = n.name; a.title = n.name;
+    const bits = [];
+    if (n.pages) bits.push(n.pages + " pages");
+    if (n.strokes) bits.push(n.strokes + " strokes");
+    bits.push(ago(n.modified));
+    a.querySelector(".sub").textContent = bits.join(" · ");
+    a.querySelector(".more").onclick = (e) => { e.preventDefault(); e.stopPropagation(); menu(e.currentTarget, n); };
+    grid.appendChild(a);
+  }
+}
+function closeMenu() { document.querySelectorAll(".menu").forEach(m => m.remove()); }
+function menu(btn, n) {
+  closeMenu();
+  const m = document.createElement("div"); m.className = "menu";
+  const items = [
+    ["Open", () => location.href = `/n/${n.id}/`],
+    ["Export PDF", () => exportNote(n)],
+    ["Rename", async () => {
+      const name = prompt("Name", n.name); if (!name || name === n.name) return;
+      await fetch(`/api/notes/${n.id}/rename`, { method: "POST", body: JSON.stringify({ name }) }); load();
+    }],
+    ["Delete", async () => {
+      if (!confirm(`Delete “${n.name}”? It moves to the library's trash folder.`)) return;
+      await fetch(`/api/notes/${n.id}/delete`, { method: "POST" }); toast("moved to trash"); load();
+    }, "danger"],
+  ];
+  for (const [label, fn, cls] of items) {
+    const b = document.createElement("button"); b.textContent = label; if (cls) b.className = cls;
+    b.onclick = () => { closeMenu(); fn(); }; m.appendChild(b);
+  }
+  document.body.appendChild(m);
+  const r = btn.getBoundingClientRect();
+  m.style.top = (r.bottom + 6) + "px"; m.style.left = Math.min(innerWidth - 170, r.right - 160) + "px";
+}
+addEventListener("click", (e) => { if (!e.target.closest(".menu")) closeMenu(); });
+async function exportNote(n) {
+  toast(`exporting “${n.name}”…`, 0);
+  const r = await fetch(`/n/${n.id}/export`, { method: "POST", body: "{}" });
+  if (!r.ok) { toast("export failed"); return; }
+  const j = await r.json();
+  const a = document.createElement("a"); a.href = `/n/${n.id}/` + j.url; a.download = j.name; document.body.appendChild(a); a.click(); a.remove();
+  toast("downloaded " + j.name);
+}
+function upload(files) {
+  const ok = [...files].filter(f => /\.(sdocx|pdf)$/i.test(f.name));
+  if (!ok.length) { toast("only .sdocx and .pdf files"); return; }
+  let left = ok.length;
+  for (const f of ok) {
+    const card = document.createElement("div"); card.className = "card uploading";
+    card.innerHTML = `<div class="thumb">uploading…</div><div class="bar"></div><div class="meta"><div class="name"></div><div class="sub">${(f.size / 1e6).toFixed(1)} MB</div></div>`;
+    card.querySelector(".name").textContent = f.name;
+    const grid = $("#grid"); grid.querySelector(".empty")?.remove(); grid.prepend(card);
+    const x = new XMLHttpRequest();
+    x.open("POST", "/api/upload");
+    x.setRequestHeader("X-Filename", encodeURIComponent(f.name));
+    x.upload.onprogress = (e) => { if (e.lengthComputable) card.querySelector(".bar").style.width = (100 * e.loaded / e.total) + "%"; };
+    x.upload.onload = () => { card.querySelector(".thumb").textContent = "decoding…"; };
+    x.onload = () => {
+      if (x.status !== 200) { let m = "upload failed"; try { m = JSON.parse(x.responseText).error || m; } catch {} toast(`${f.name}: ${m}`, 6000); }
+      if (--left === 0) load();
+    };
+    x.onerror = () => { toast(`${f.name}: upload failed`, 6000); if (--left === 0) load(); };
+    x.send(f);
+  }
+}
+$("#up").onclick = () => $("#file").click();
+$("#file").onchange = () => { upload($("#file").files); $("#file").value = ""; };
+$("#q").oninput = render;
+let depth = 0;
+addEventListener("dragenter", (e) => { if ([...e.dataTransfer.types].includes("Files")) { depth++; document.body.classList.add("dragging"); } });
+addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; document.body.classList.remove("dragging"); } });
+addEventListener("dragover", (e) => e.preventDefault());
+addEventListener("drop", (e) => { e.preventDefault(); depth = 0; document.body.classList.remove("dragging"); upload(e.dataTransfer.files); });
+load();
+</script>
+</body>
+</html>

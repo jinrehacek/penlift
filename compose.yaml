@@ -1,0 +1,10 @@
+services:
+  sdocx-ink:
+    build: .
+    ports:
+      - "8765:8765"
+    volumes:
+      - ./data:/data
+    environment:
+      SDOCX_INK_PASSWORD: "change-me"
+    restart: unless-stopped
