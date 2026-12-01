@@ -29,7 +29,7 @@ Requires Python 3, `pikepdf`, `pycairo` and poppler's `pdftoppm` / `pdftotext`.
 | Ctrl+Z, Ctrl+Shift+Z | undo, redo |
 | Ctrl+S | save `note.ink.json` (the first save keeps `note.ink.json.orig`) |
 
-**Snap highlights** straightens highlights that cover a single text line; **Unsnap** restores them as drawn. Export PDF writes `note.pdf`.
+The magnet button snaps highlights that cover a single text line; pressing it again restores them as drawn. Export writes `note.pdf`. Pinch or Ctrl+wheel zooms around the pointer; click the percentage to fit the width.
 
 ## Scripting
 

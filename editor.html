@@ -4,71 +4,92 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ink editor</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
 <style>
 :root {
   --bg: #e9e9ec; --bar: #fbfbfc; --fg: #1c1c22; --muted: #6b6b76; --line: #d4d4da;
-  --accent: #2f6fed; --sel: rgba(47,111,237,.45); --page-shadow: 0 1px 4px rgba(0,0,0,.18);
+  --accent: #2f6fed; --sel: rgba(47,111,237,.45); --hover: rgba(0,0,0,.06); --page-shadow: 0 1px 4px rgba(0,0,0,.18);
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #1d1e22; --bar: #26272c; --fg: #e8e8ec; --muted: #9a9aa6; --line: #3a3b42;
-          --accent: #6b9bff; --sel: rgba(107,155,255,.5); --page-shadow: 0 1px 6px rgba(0,0,0,.6); }
+          --accent: #6b9bff; --sel: rgba(107,155,255,.5); --hover: rgba(255,255,255,.08); --page-shadow: 0 1px 6px rgba(0,0,0,.6); }
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--fg);
   font: 13px/1.3 system-ui, sans-serif; }
-#bar { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
-  padding: 6px 10px; background: var(--bar); border-bottom: 1px solid var(--line); }
-#bar .grp { display: flex; gap: 2px; align-items: center; padding-right: 8px; margin-right: 2px;
-  border-right: 1px solid var(--line); }
-#bar .grp:last-child { border-right: 0; }
-button, select, input { font: inherit; color: var(--fg); background: transparent; border: 1px solid var(--line);
-  border-radius: 6px; padding: 4px 8px; cursor: pointer; }
-button:hover { border-color: var(--muted); }
-button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
-input[type=number] { width: 58px; }
-.sw { width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 2px solid var(--bar);
-  box-shadow: 0 0 0 1px var(--line); }
+#bar { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 10; display: flex;
+  align-items: center; gap: 4px; padding: 5px 6px; max-width: calc(100vw - 20px); overflow-x: auto;
+  background: color-mix(in srgb, var(--bar) 88%, transparent); backdrop-filter: blur(12px);
+  border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.14), 0 1px 3px rgba(0,0,0,.08); }
+.sep { width: 1px; align-self: stretch; margin: 4px 4px; background: var(--line); flex: none; }
+.ib { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0;
+  border-radius: 9px; background: transparent; color: var(--fg); cursor: pointer; }
+.ib:hover { background: var(--hover); }
+.ib.on { background: var(--accent); color: #fff; }
+.ib:disabled { opacity: .35; cursor: default; background: transparent; }
+.ib svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; }
+#swatches { display: flex; align-items: center; gap: 3px; padding: 0 2px; }
+.sw { flex: none; width: 18px; height: 18px; padding: 0; border-radius: 50%; cursor: pointer;
+  border: 2px solid var(--bar); box-shadow: 0 0 0 1px var(--line); }
 .sw.on { box-shadow: 0 0 0 2px var(--accent); }
-#status { color: var(--muted); min-width: 120px; }
-#pages { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 16px 16px 60vh; }
-.page { position: relative; width: var(--pw, 900px); background: #fff; box-shadow: var(--page-shadow); }
+.pick { position: relative; width: 18px; height: 18px; border-radius: 50%; overflow: hidden; flex: none;
+  background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); box-shadow: 0 0 0 1px var(--line); }
+.pick input { position: absolute; inset: -6px; opacity: 0; cursor: pointer; }
+.wbox { display: flex; align-items: center; gap: 6px; padding: 0 6px; color: var(--muted); font-size: 12px; flex: none; }
+.wbox input { width: 84px; accent-color: var(--accent); }
+.wbox output { min-width: 26px; font-variant-numeric: tabular-nums; }
+#zlabel { min-width: 44px; text-align: center; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums;
+  cursor: pointer; border-radius: 6px; padding: 4px 2px; flex: none; }
+#zlabel:hover { background: var(--hover); }
+#jump { flex: none; height: 30px; border: 0; border-radius: 9px; padding: 0 6px; background: transparent;
+  color: var(--fg); font: inherit; font-size: 12px; cursor: pointer; }
+#jump:hover { background: var(--hover); }
+.primary { flex: none; height: 32px; padding: 0 12px 0 10px; display: flex; align-items: center; gap: 6px; border: 0;
+  border-radius: 9px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.primary:hover { filter: brightness(1.08); }
+.primary svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#status { position: fixed; left: 14px; bottom: 14px; z-index: 10; padding: 6px 10px; border-radius: 8px;
+  background: var(--bar); border: 1px solid var(--line); color: var(--muted); font-size: 12px;
+  box-shadow: 0 2px 8px rgba(0,0,0,.1); transition: opacity .3s; }
+#status:empty { opacity: 0; }
+#status.dirty { color: var(--fg); }
+#status.dirty::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px;
+  border-radius: 50%; background: #e3a008; vertical-align: 1px; }
+#pages { width: max-content; min-width: 100%; padding: 70px 56px 60vh; transform-origin: 0 0; will-change: transform; }
+.page { position: relative; width: var(--pw, 900px); margin: 0 auto 14px; background: #fff; box-shadow: var(--page-shadow); }
 .page img { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
 .page svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
 .page .num { position: absolute; left: -44px; top: 0; color: var(--muted); font-size: 12px; width: 36px; text-align: right; }
 .page svg { mix-blend-mode: multiply; }  /* highlights look like they sit under the text */
 body.drawing svg { cursor: crosshair; }
 body.erasing svg { cursor: cell; }
-#help { color: var(--muted); font-size: 12px; }
 </style>
 </head>
 <body>
 <div id="bar">
-  <div class="grp">
-    <button data-tool="select" title="Select / move (V)">Select</button>
-    <button data-tool="pen" title="Pen (P)">Pen</button>
-    <button data-tool="highlighter" title="Highlighter (H), hold Shift for a straight line">Highlighter</button>
-    <button data-tool="eraser" title="Stroke eraser (E)">Eraser</button>
-  </div>
-  <div class="grp" id="swatches"></div>
-  <div class="grp"><label>width&nbsp;<input id="width" type="number" step="0.5" min="0.5"></label></div>
-  <div class="grp">
-    <button id="undo" title="Ctrl+Z">Undo</button><button id="redo" title="Ctrl+Shift+Z">Redo</button>
-    <button id="del" title="Delete">Delete</button>
-  </div>
-  <div class="grp">
-    <button id="zout">−</button><button id="zin">+</button>
-    <select id="jump"></select>
-  </div>
-  <div class="grp">
-    <button id="snap" title="Straighten highlights onto the text lines they cover">Snap highlights</button>
-    <button id="unsnap" title="Put snapped highlights back as drawn">Unsnap</button>
-  </div>
-  <div class="grp">
-    <button id="save" title="Ctrl+S">Save</button><button id="export">Export PDF</button>
-    <span id="status"></span>
-  </div>
-  <span id="help">drag empty space to box-select · Shift+click adds · arrows nudge · Del deletes</span>
+  <button class="ib" data-tool="select" title="Select and move (V)&#10;click · Shift+click adds · drag empty space to box-select · arrows nudge"><svg viewBox="0 0 24 24"><path d="M5 3l13 7.5-5.5 1.7L10.5 18z"/><path d="M13.5 12.5l4 4"/></svg></button>
+  <button class="ib" data-tool="pen" title="Pen (P)"><svg viewBox="0 0 24 24"><path d="M15 5l4 4"/><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg></button>
+  <button class="ib" data-tool="highlighter" title="Highlighter (H) · hold Shift for a straight line"><svg viewBox="0 0 24 24"><path d="M9 11l6-6 4 4-6 6"/><path d="M9 11l-3 4 3 3 4-3"/><path d="M6 15l-3 4h5"/></svg></button>
+  <button class="ib" data-tool="eraser" title="Stroke eraser (E)"><svg viewBox="0 0 24 24"><path d="M8 20h12"/><path d="M4.5 15.5l9-9a2 2 0 012.8 0l3.2 3.2a2 2 0 010 2.8L13 19H8z"/><path d="M9 11l5 5"/></svg></button>
+  <div class="sep"></div>
+  <div id="swatches"></div>
+  <label class="wbox" title="Width of new strokes, or of the selection"><input id="width" type="range" min="0.5" max="60" step="0.5"><output id="wval"></output></label>
+  <div class="sep"></div>
+  <button class="ib" id="undo" title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-4"/></svg></button>
+  <button class="ib" id="redo" title="Redo (Ctrl+Shift+Z)"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 000 10h4"/></svg></button>
+  <button class="ib" id="del" title="Delete selection (Del)"><svg viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/></svg></button>
+  <div class="sep"></div>
+  <button class="ib" id="zout" title="Zoom out (Ctrl+wheel / pinch)"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+  <span id="zlabel" title="Fit width">100%</span>
+  <button class="ib" id="zin" title="Zoom in"><svg viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
+  <select id="jump" title="Go to page"></select>
+  <div class="sep"></div>
+  <button class="ib" id="snap" title="Snap straight highlights onto the text lines"><svg viewBox="0 0 24 24"><path d="M6 4v7a6 6 0 0012 0V4"/><path d="M6 8h4"/><path d="M14 8h4"/><path d="M3 21h18"/></svg></button>
+  <button class="ib" id="save" title="Save (Ctrl+S)"><svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7"/><path d="M8 20v-6h8v6"/></svg></button>
+  <button class="primary" id="export" title="Export PDF"><svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>Export</button>
 </div>
+<div id="status"></div>
 <div id="pages"></div>
 <script>
 "use strict";
@@ -90,8 +111,20 @@ const el = (tag, attrs = {}, parent) => {
   if (parent) parent.appendChild(e);
   return e;
 };
-const status = (t) => { $("#status").textContent = t; };
-const setDirty = (d) => { dirty = d; status(d ? "unsaved changes" : "saved"); };
+let statusTimer = 0;
+const status = (t, sticky = false) => {
+  const e = $("#status"); e.textContent = t; e.classList.toggle("dirty", dirty);
+  clearTimeout(statusTimer);
+  if (!sticky && !dirty) statusTimer = setTimeout(() => { e.textContent = ""; }, 2500);
+};
+function refreshButtons() {
+  $("#undo").disabled = !undoStack.length; $("#redo").disabled = !redoStack.length;
+  $("#del").disabled = !sel.ids.size;
+  const snapped = INK && INK.pages.some(p => p.strokes.some(s => s.snapped_from));
+  $("#snap").classList.toggle("on", !!snapped);
+  $("#snap").title = snapped ? "Unsnap: put highlights back as drawn" : "Snap straight highlights onto the text lines";
+}
+const setDirty = (d) => { dirty = d; status(d ? "unsaved changes" : "saved"); refreshButtons(); };
 
 // ---------- geometry ----------
 function bbox(s) {
@@ -178,16 +211,27 @@ function renderPage(pi) {
 }
 function renderSelection(dx = 0, dy = 0) {
   for (const pg of pages) pg.gUi.replaceChildren();
+  if (INK) refreshButtons();
   if (sel.page < 0 || !sel.ids.size) return;
   const pg = pages[sel.page], ui = pg.gUi;
   const tr = { transform: `translate(${dx} ${dy})` };
   let B = [Infinity, Infinity, -Infinity, -Infinity];
   for (const s of INK.pages[sel.page].strokes) {
     if (!sel.ids.has(s.id)) continue;
-    const b = bbox(s), r = renderWidth(s) / 2;
-    B = [Math.min(B[0], b[0] - r), Math.min(B[1], b[1] - r), Math.max(B[2], b[2] + r), Math.max(B[3], b[3] + r)];
-    el("polyline", { points: ptsAttr(s.pts), fill: "none", style: "stroke:var(--sel)", "stroke-width": renderWidth(s) + 6,
-                     "stroke-linecap": "round", "stroke-linejoin": "round", ...tr }, ui);
+    let b;
+    if (s.tool === "highlighter") {
+      // glow and box follow the flat, slightly rounded highlighter ends
+      const g = el("g", { style: "stroke:var(--accent)", opacity: 0.45, ...tr }, ui);
+      const glow = drawHighlighter(g, { ...s, width: s.width + 6 }, { "data-id": "sel-glow" });
+      const bb = glow.getBBox(), r = (s.width + 6) * HL_CORNER;
+      b = [bb.x - r, bb.y - r, bb.x + bb.width + r, bb.y + bb.height + r];
+    } else {
+      const r = renderWidth(s) / 2, p = bbox(s);
+      b = [p[0] - r, p[1] - r, p[2] + r, p[3] + r];
+      el("polyline", { points: ptsAttr(s.pts), fill: "none", style: "stroke:var(--sel)", "stroke-width": renderWidth(s) + 6,
+                       "stroke-linecap": "round", "stroke-linejoin": "round", ...tr }, ui);
+    }
+    B = [Math.min(B[0], b[0]), Math.min(B[1], b[1]), Math.max(B[2], b[2]), Math.max(B[3], b[3])];
   }
   el("rect", { x: B[0] - 4, y: B[1] - 4, width: B[2] - B[0] + 8, height: B[3] - B[1] + 8, fill: "none",
                style: "stroke:var(--accent)", "stroke-width": 1.5, "stroke-dasharray": "6 4",
@@ -341,12 +385,12 @@ function setTool(t) {
   document.querySelectorAll("[data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === t));
   document.body.classList.toggle("drawing", t === "pen" || t === "highlighter");
   document.body.classList.toggle("erasing", t === "eraser");
-  if (t === "pen" || t === "highlighter") $("#width").value = width[t];
+  if (t === "pen" || t === "highlighter") { $("#width").value = width[t]; $("#wval").textContent = width[t]; }
 }
 function buildSwatches() {
   const seen = new Map();
   for (const p of INK.pages) for (const s of p.strokes) seen.set(s.color, (seen.get(s.color) || 0) + 1);
-  const cols = [...new Set([...[...seen].sort((a, b) => b[1] - a[1]).map(c => c[0]), ...DEFAULT_COLORS])].slice(0, 14);
+  const cols = [...new Set([...[...seen].sort((a, b) => b[1] - a[1]).map(c => c[0]), ...DEFAULT_COLORS])].slice(0, 9);
   const box = $("#swatches"); box.replaceChildren();
   for (const c of cols) {
     const b = document.createElement("button");
@@ -358,17 +402,55 @@ function buildSwatches() {
     };
     box.appendChild(b);
   }
+  const wrap = document.createElement("label"); wrap.className = "pick"; wrap.title = "Custom color";
   const pick = document.createElement("input");
-  pick.type = "color"; pick.value = color; pick.title = "custom color";
-  pick.style.cssText = "width:26px;height:22px;padding:0;border:0";
-  pick.oninput = () => { color = pick.value; applyToSelection(s => { s.color = color; }); };
-  box.appendChild(pick);
+  pick.type = "color"; pick.value = color;
+  pick.onchange = () => { color = pick.value; box.querySelectorAll(".sw").forEach(x => x.classList.remove("on"));
+                          applyToSelection(s => { s.color = color; }); };
+  wrap.appendChild(pick); box.appendChild(wrap);
 }
-function setZoom(z) {
-  const ratio = (scrollY + innerHeight / 2) / document.body.scrollHeight;
-  zoom = Math.max(300, Math.min(4000, z));
+const clampZoom = (z) => Math.max(300, Math.min(4000, z));
+// the page under (cx, cy) and the fractional position of that point on it
+function anchorAt(cx, cy) {
+  let best = pages[0], bd = Infinity;
+  for (const pg of pages) {
+    const r = pg.div.getBoundingClientRect();
+    const d = cy < r.top ? r.top - cy : cy > r.bottom ? cy - r.bottom : 0;
+    if (d < bd) { bd = d; best = pg; if (!d) break; }
+  }
+  const r = best.div.getBoundingClientRect();
+  return { pg: best, fx: (cx - r.left) / r.width, fy: (cy - r.top) / r.height, cx, cy };
+}
+function setZoom(z, cx = innerWidth / 2, cy = innerHeight / 2, anchor = null) {
+  const a = anchor || (pages.length ? anchorAt(cx, cy) : null);
+  zoom = clampZoom(z);
   document.documentElement.style.setProperty("--pw", zoom + "px");
-  scrollTo(scrollX, ratio * document.body.scrollHeight - innerHeight / 2);
+  $("#zlabel").textContent = Math.round(zoom / 9) + "%";
+  if (!a) return;
+  const r = a.pg.div.getBoundingClientRect();  // forces the new layout
+  scrollBy(r.left + a.fx * r.width - a.cx, r.top + a.fy * r.height - a.cy);
+}
+// pinch / ctrl+wheel: scale the view with a cheap CSS transform while the gesture runs,
+// re-layout once ~150 ms after the last event
+let pinch = null;
+function onPinch(e) {
+  e.preventDefault();
+  const root = $("#pages");
+  if (!pinch) {
+    const r = root.getBoundingClientRect();
+    pinch = { k: 1, a: anchorAt(e.clientX, e.clientY), ox: e.clientX - r.left, oy: e.clientY - r.top, t: 0 };
+    root.style.transformOrigin = `${pinch.ox}px ${pinch.oy}px`;
+  }
+  const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+  pinch.k = clampZoom(zoom * pinch.k * Math.exp(-dy * 0.01)) / zoom;
+  root.style.transform = `scale(${pinch.k})`;
+  $("#zlabel").textContent = Math.round(zoom * pinch.k / 9) + "%";
+  clearTimeout(pinch.t);
+  pinch.t = setTimeout(() => {
+    const p = pinch; pinch = null;
+    root.style.transform = "";
+    setZoom(zoom * p.k, p.a.cx, p.a.cy, p.a);
+  }, 150);
 }
 async function save() {
   const r = await fetch("/ink", { method: "POST", body: JSON.stringify(INK) });
@@ -405,9 +487,16 @@ async function init() {
   });
   jump.onchange = () => document.getElementById("p" + jump.value).scrollIntoView({ block: "start" });
   buildSwatches(); setTool("select"); setZoom(zoom); status("loaded");
+  $("#wval").textContent = $("#width").value = width.pen;
+  let ticking = false;
+  addEventListener("scroll", () => {
+    if (ticking) return; ticking = true;
+    requestAnimationFrame(() => { ticking = false; jump.value = pages.indexOf(anchorAt(innerWidth / 2, innerHeight / 3).pg) + 1; });
+  }, { passive: true });
 }
 
 document.querySelectorAll("[data-tool]").forEach(b => b.onclick = () => setTool(b.dataset.tool));
+$("#width").oninput = () => { $("#wval").textContent = $("#width").value; };
 $("#width").onchange = () => {
   const v = parseFloat($("#width").value); if (!(v > 0)) return;
   if (!applyToSelection(s => { s.width = v; }) && width[tool] !== undefined) width[tool] = v;
@@ -417,22 +506,25 @@ $("#redo").onclick = () => swap(redoStack, undoStack);
 $("#del").onclick = deleteSelection;
 $("#zin").onclick = () => setZoom(zoom * 1.25);
 $("#zout").onclick = () => setZoom(zoom / 1.25);
+$("#zlabel").onclick = () => setZoom(Math.min(innerWidth - 120, 1100));
 $("#save").onclick = save;
-for (const k of ["snap", "unsnap"]) $("#" + k).onclick = async () => {
+$("#snap").onclick = async () => {
+  const k = INK.pages.some(p => p.strokes.some(s => s.snapped_from)) ? "unsnap" : "snap";
+  status(k === "snap" ? "snapping…" : "unsnapping…", true);
   const r = await fetch("/" + k, { method: "POST", body: JSON.stringify(INK) });
   if (!r.ok) { status(k + " failed"); return; }
   const j = await r.json();
   undoStack.push({ pi: -1, data: JSON.stringify(INK.pages.map(p => p.strokes)) }); redoStack = [];
   INK = j.ink; sel.ids.clear(); INK.pages.forEach((_, i) => renderPage(i));
-  setDirty(true); status(j.msg + " (unsaved)");
+  setDirty(true); status(j.msg + " · unsaved");
 };
 $("#export").onclick = async () => {
   if (dirty && !(await save())) return;
-  status("exporting…");
+  status("exporting…", true);
   const r = await fetch("/export", { method: "POST" });
-  status(r.ok ? "exported → " + (await r.json()).pdf : "export failed");
+  status(r.ok ? "exported → " + (await r.json()).pdf : "export failed", true);
 };
-addEventListener("wheel", e => { if (e.ctrlKey) { e.preventDefault(); setZoom(zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)); } },
+addEventListener("wheel", e => { if (e.ctrlKey) onPinch(e); },
                  { passive: false });
 addEventListener("keydown", e => {
   if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;

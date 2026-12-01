@@ -69,6 +69,9 @@ def make_handler(st):
             if p == "/ink":
                 meta = {"name": os.path.basename(st.path), "sizes": st.sizes}
                 return self.send(200, json.dumps({"meta": meta, "ink": st.ink}))
+            if p == "/icon.svg":
+                with open(os.path.join(HERE, "icon.svg"), "rb") as f:
+                    return self.send(200, f.read(), "image/svg+xml")
             if p.startswith("/bg/") and p.endswith(".png"):
                 try:
                     i = int(p[4:-4])
