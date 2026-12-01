@@ -33,6 +33,7 @@ import webbrowser
 import pikepdf
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+WEB_DIR = os.path.join(os.path.dirname(HERE), "web")
 sys.path.insert(0, HERE)
 import ink as inkmod  # noqa: E402
 import render  # noqa: E402
@@ -217,7 +218,7 @@ class Library:
 
 
 def read_file(name):
-    with open(os.path.join(HERE, name), "rb") as f:
+    with open(os.path.join(WEB_DIR, name), "rb") as f:
         return f.read()
 
 

@@ -79,6 +79,8 @@ The magnet button sets text snap. **Straight lines** snaps highlights that cover
 
 ## Scripting
 
+From the repository root, start Python with `PYTHONPATH=src python3` to import the ink helpers.
+
 ```python
 import ink
 d = ink.load("note.ink.json")
@@ -92,7 +94,7 @@ ink.save(d, "note.ink.json")
 
 ## The .sdocx format
 
-These were reverse-engineered from four notes, with help from the notes of prior work below. `sdocx.py` documents the byte layout.
+These were reverse-engineered from four notes, with help from the notes of prior work below. [src/sdocx.py](src/sdocx.py) documents the byte layout.
 
 - A ZIP containing `note.note`, `pageIdInfo.dat` (page order), one `<uuid>.page` per page, and `media/` (background PDF if any; images as `.spi`).
 - The page header says which page of the PDF a page shows. A page without one is paper: a background color plus a built-in template (dots or lines).
@@ -101,7 +103,7 @@ These were reverse-engineered from four notes, with help from the notes of prior
 - The trailer holds the ARGB color, the pen size and the pen's jitter tolerance. Strokes marked `04 04 8A` have no color field and are black. Highlighters have alpha below 255.
 - Each object ends with `SHA256(uuid + modified_time)`, which does not cover the stroke data. In-place edits therefore keep the file consistent, but re-importing into Samsung Notes is untested. This tool only exports.
 
-Fountain-pen width follows Samsung's own rules (`fountain.py`): pressure, pen tilt and stroke direction set each point's width, with a floor of a third of the pen size and smoothing over time. Against a 597 % screenshot from the tablet, the black ink area matches within 3 %. Strokes drawn in the editor use `width × 0.45 × (0.5 + 0.5 × pressure)`.
+Fountain-pen width follows Samsung's own rules in [src/fountain.py](src/fountain.py). Pressure, pen tilt and stroke direction set each point's width, with a floor of a third of the pen size and smoothing over time. Against a 597% screenshot from the tablet, the black ink area matches within 3%. Strokes drawn in the editor use `width × 0.45 × (0.5 + 0.5 × pressure)`.
 
 Not supported yet: images, including handwriting converted to typeset formulas (stored in Samsung's `.spi` image codec), text boxes and shapes.
 
