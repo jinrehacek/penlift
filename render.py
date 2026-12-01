@@ -100,13 +100,15 @@ def layer(w, h, draw):
     return pikepdf.open(io.BytesIO(buf.getvalue()))  # caller keeps the Pdf alive
 
 
-def main(src, out):
+def main(src, out, pages=None, chapter=None):
+    """Render the whole document, or only `pages` (0-based, sorted) with `chapter`'s sub-bookmarks."""
     path = inkmod.extract(src) if src.endswith(".sdocx") else src
     ink = inkmod.load(path)
     pdf = pikepdf.open(inkmod.background_path(path, ink))
     page_w = ink["page_w"]
+    keep = set(pages) if pages is not None else None
     for i, page in enumerate(ink["pages"]):
-        if i >= len(pdf.pages) or not page["strokes"]:
+        if i >= len(pdf.pages) or not page["strokes"] or (keep is not None and i not in keep):
             continue
         box = [float(v) for v in pdf.pages[i].mediabox]
         w, h = box[2] - box[0], box[3] - box[1]
@@ -138,7 +140,37 @@ def main(src, out):
         if pens:
             lay = layer(w, h, over)
             pdf.pages[i].add_overlay(lay.pages[0])
-    pdf.save(out)
+    if pages is None:
+        pdf.save(out)
+    else:
+        subset(pdf, pages, chapter).save(out)
+
+
+def subset(pdf, pages, chapter):
+    """A new PDF with only `pages`; bookmarks rebuilt from the chapter's own sub-tree."""
+    import outline
+    new = pikepdf.new()
+    for i in pages:
+        new.pages.append(pdf.pages[i])
+    for pg in new.pages:  # internal links point at pages that may be gone; keep web links
+        annots = pg.obj.get("/Annots")
+        if annots is not None:
+            kept = [a for a in annots if not (a.get("/Dest") is not None or
+                    (a.get("/A") is not None and a.A.get("/S") == "/GoTo"))]
+            pg.obj.Annots = pikepdf.Array(kept)
+    if chapter is not None:
+        pos = {p: k for k, p in enumerate(pages)}
+        stack = []
+        with new.open_outline() as ol:
+            for c in outline.chapters_in(chapter):
+                if c["page"] not in pos:
+                    continue
+                item = pikepdf.OutlineItem(c["title"], pos[c["page"]])
+                while stack and stack[-1][0] >= c["level"]:
+                    stack.pop()
+                (stack[-1][1].children if stack else ol.root).append(item)
+                stack.append((c["level"], item))
+    return new
 
 
 if __name__ == "__main__":

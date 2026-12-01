@@ -49,7 +49,30 @@ html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--fg
   border-radius: 9px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
 .primary:hover { filter: brightness(1.08); }
 .primary svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-#status { position: fixed; left: 14px; bottom: 14px; z-index: 10; padding: 6px 10px; border-radius: 8px;
+#toc { position: fixed; left: 10px; top: 64px; bottom: 10px; width: 300px; z-index: 9; display: none;
+  flex-direction: column; background: color-mix(in srgb, var(--bar) 94%, transparent); backdrop-filter: blur(12px);
+  border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.14); overflow: hidden; }
+body.toc-open #toc { display: flex; }
+body.toc-open #pages { padding-left: 340px; }
+#toc h2 { margin: 0; padding: 12px 14px 8px; font-size: 12px; font-weight: 600; letter-spacing: .04em;
+  text-transform: uppercase; color: var(--muted); }
+#toc .list { overflow-y: auto; padding: 0 6px 10px; }
+#toc .row { display: flex; align-items: center; gap: 6px; padding: 5px 6px; border-radius: 7px; cursor: pointer;
+  font-size: 12.5px; line-height: 1.25; }
+#toc .row:hover { background: var(--hover); }
+#toc .row.cur { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+#toc .row.l0 { font-weight: 600; margin-top: 6px; }
+#toc .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#toc .pg { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+#toc .n { min-width: 20px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: #fff;
+  font-size: 10.5px; text-align: center; font-variant-numeric: tabular-nums; }
+#toc .n.zero { visibility: hidden; }
+#toc .ex { display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 6px; padding: 0;
+  background: transparent; color: var(--muted); cursor: pointer; visibility: hidden; }
+#toc .row:hover .ex { visibility: visible; }
+#toc .ex:hover { background: var(--hover); color: var(--fg); }
+#toc .ex svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#status { position: fixed; right: 14px; bottom: 14px; z-index: 10; padding: 6px 10px; border-radius: 8px;
   background: var(--bar); border: 1px solid var(--line); color: var(--muted); font-size: 12px;
   box-shadow: 0 2px 8px rgba(0,0,0,.1); transition: opacity .3s; }
 #status:empty { opacity: 0; }
@@ -72,6 +95,8 @@ body.erasing svg { cursor: cell; }
 </head>
 <body>
 <div id="bar">
+  <button class="ib" id="tocbtn" title="Chapters (C)"><svg viewBox="0 0 24 24"><path d="M4 6h16"/><path d="M8 12h12"/><path d="M8 18h12"/><path d="M4 12h.01"/><path d="M4 18h.01"/></svg></button>
+  <div class="sep"></div>
   <button class="ib" data-tool="select" title="Select and move (V)&#10;click · Shift+click adds · drag empty space to box-select · arrows nudge"><svg viewBox="0 0 24 24"><path d="M5 3l13 7.5-5.5 1.7L10.5 18z"/><path d="M13.5 12.5l4 4"/></svg></button>
   <button class="ib" data-tool="pen" title="Pen (P)"><svg viewBox="0 0 24 24"><path d="M15 5l4 4"/><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg></button>
   <button class="ib" data-tool="highlighter" title="Highlighter (H) · hold Shift for a straight line"><svg viewBox="0 0 24 24"><path d="M9 11l6-6 4 4-6 6"/><path d="M9 11l-3 4 3 3 4-3"/><path d="M6 15l-3 4h5"/></svg></button>
@@ -93,6 +118,7 @@ body.erasing svg { cursor: cell; }
   <button class="ib" id="save" title="Save (Ctrl+S)"><svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7"/><path d="M8 20v-6h8v6"/></svg></button>
   <button class="primary" id="export" title="Export PDF"><svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>Export</button>
 </div>
+<aside id="toc"><h2>Chapters</h2><div class="list"></div></aside>
 <div id="status"></div>
 <canvas id="live"></canvas>
 <div id="pages"></div>
@@ -125,11 +151,12 @@ const status = (t, sticky = false) => {
 function refreshButtons() {
   $("#undo").disabled = !undoStack.length; $("#redo").disabled = !redoStack.length;
   $("#del").disabled = !sel.ids.size;
-  const snapped = INK && INK.pages.some(p => p.strokes.some(s => s.snapped_from));
-  $("#snap").classList.toggle("on", !!snapped);
-  $("#snap").title = snapped ? "Unsnap: put highlights back as drawn" : "Snap straight highlights onto the text lines";
+  const on = !!(INK && INK.snap);
+  $("#snap").classList.toggle("on", on);
+  $("#snap").title = on ? "Text snap is ON: highlights snap to the text line (click to turn off and restore as drawn)"
+                        : "Text snap is OFF (click to snap highlights onto the text lines, including new ones)";
 }
-const setDirty = (d) => { dirty = d; status(d ? "unsaved changes" : "saved"); refreshButtons(); };
+const setDirty = (d) => { dirty = d; status(d ? "unsaved changes" : "saved"); refreshButtons(); if (CH.length) tocCounts(); };
 
 // ---------- geometry ----------
 function bbox(s) {
@@ -300,12 +327,82 @@ function liveAdd(d) {
   if (P.length === 1) { c.beginPath(); c.arc(X(P[0]), Y(P[0]), d.s.width * PEN_GAIN * L.k / 2, 0, 7); c.fillStyle = d.s.color; c.fill(); }
   L.drawn = P.length;
 }
+async function snapNew(pi, s) {
+  const r = await fetch("/snapstroke", { method: "POST", body: JSON.stringify({ page: pi, stroke: s }) });
+  if (!r.ok) return;
+  const n = (await r.json()).stroke;
+  if (!n) return;  // not a single-line straight highlight: keep as drawn
+  const list = INK.pages[pi].strokes, k = list.indexOf(s);
+  if (k < 0) return;  // undone or erased meanwhile
+  list[k] = n;
+  for (const e of pages[pi].div.querySelectorAll(`[data-id="${s.id}"]`)) e.remove();
+  appendStroke(pi, n);
+}
 function appendStroke(pi, s) {
   const pg = pages[pi];
   if (s.tool !== "highlighter") return drawPen(pg.gPen, s);
   let g = [...pg.gHl.children].find(x => x.getAttribute("stroke") === s.color && +x.getAttribute("opacity") === s.alpha);
   if (!g) g = el("g", { stroke: s.color, opacity: s.alpha }, pg.gHl);
   drawHighlighter(g, s);
+}
+
+// ---------- chapters sidebar ----------
+let CH = [];
+const EXPORT_ICON = '<svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>';
+async function initToc() {
+  try { CH = await (await fetch("/chapters")).json(); } catch { CH = []; }
+  const list = $("#toc .list"); list.replaceChildren();
+  if (!CH.length) { list.innerHTML = '<div class="row"><span class="t">This PDF has no bookmarks.</span></div>'; }
+  for (const c of CH) {
+    const row = document.createElement("div");
+    row.className = "row l" + Math.min(c.level, 3); row.style.paddingLeft = (6 + 12 * c.level) + "px";
+    row.title = c.path;
+    row.innerHTML = `<span class="t"></span><span class="pg">${c.page + 1}</span><span class="n"></span>` +
+                    `<button class="ex" title="Export this chapter as PDF">${EXPORT_ICON}</button>`;
+    row.querySelector(".t").textContent = c.title;
+    row.onclick = () => goTo(c);
+    row.querySelector(".ex").onclick = (e) => { e.stopPropagation(); exportPdf(c); };
+    c.row = row; list.appendChild(row);
+  }
+  tocCounts();
+  try { if (localStorage.getItem("toc") === "1") document.body.classList.add("toc-open"); } catch {}
+}
+function tocCounts() {
+  // a stroke belongs to the chapter whose heading is the last one above the stroke's top edge
+  const pos = [];
+  INK.pages.forEach((p, i) => { for (const s of p.strokes) pos.push(i + bbox(s)[1] / pages[i].h); });
+  CH.forEach((c, k) => {
+    const start = c.page + (c.y || 0);
+    const nx = CH.slice(k + 1).find(d => d.level <= c.level);
+    const end = nx ? nx.page + (nx.y || 0) : Infinity;
+    let n = 0; for (const v of pos) if (v >= start && v < end) n++;
+    const b = c.row && c.row.querySelector(".n");
+    if (b) { b.textContent = n; b.classList.toggle("zero", !n); b.title = n + " strokes"; }
+  });
+}
+function goTo(c) {
+  const r = pages[c.page].div.getBoundingClientRect();
+  scrollBy(0, r.top + (c.y || 0) * r.height - 76);
+}
+function tocCurrent() {
+  if (!CH.length) return;
+  const a = anchorAt(innerWidth / 2, 90), at = pages.indexOf(a.pg) + a.fy;
+  let cur = null;
+  for (const c of CH) if (c.page + (c.y || 0) <= at + 0.001) cur = c;
+  for (const c of CH) c.row.classList.toggle("cur", c === cur);
+  if (cur && document.body.classList.contains("toc-open")) cur.row.scrollIntoView({ block: "nearest" });
+}
+function toggleToc() {
+  const on = document.body.classList.toggle("toc-open");
+  $("#tocbtn").classList.toggle("on", on);
+  try { localStorage.setItem("toc", on ? "1" : "0"); } catch {}
+  tocCurrent();
+}
+async function exportPdf(chapter) {
+  if (dirty && !(await save())) return;
+  status(chapter ? `exporting “${chapter.title}”…` : "exporting…", true);
+  const r = await fetch("/export", { method: "POST", body: JSON.stringify({ chapter: chapter ? chapter.index : null }) });
+  status(r.ok ? "exported → " + (await r.json()).pdf : "export failed", true);
 }
 
 // ---------- undo ----------
@@ -435,6 +532,7 @@ function onUp(pi, e) {
     INK.pages[pi].strokes.push(d.s);
     appendStroke(pi, d.s);  // just this stroke, not the whole page
     requestAnimationFrame(() => { liveClear(); live.cv.classList.remove("hl"); });
+    if (d.s.tool === "highlighter" && INK.snap) snapNew(pi, d.s);
   }
 }
 function eraseAt(pi, x, y) {
@@ -571,11 +669,12 @@ async function init() {
   });
   jump.onchange = () => document.getElementById("p" + jump.value).scrollIntoView({ block: "start" });
   liveInit(); buildSwatches(); setTool("select"); setZoom(zoom); status("loaded");
+  initToc().then(() => { $("#tocbtn").classList.toggle("on", document.body.classList.contains("toc-open")); tocCurrent(); });
   $("#wval").textContent = $("#width").value = width.pen;
   let ticking = false;
   addEventListener("scroll", () => {
     if (ticking) return; ticking = true;
-    requestAnimationFrame(() => { ticking = false; jump.value = pages.indexOf(anchorAt(innerWidth / 2, innerHeight / 3).pg) + 1; });
+    requestAnimationFrame(() => { ticking = false; jump.value = pages.indexOf(anchorAt(innerWidth / 2, innerHeight / 3).pg) + 1; tocCurrent(); });
   }, { passive: true });
 }
 
@@ -593,7 +692,8 @@ $("#zout").onclick = () => setZoom(zoom / 1.25);
 $("#zlabel").onclick = () => setZoom(Math.min(innerWidth - 120, 1100));
 $("#save").onclick = save;
 $("#snap").onclick = async () => {
-  const k = INK.pages.some(p => p.strokes.some(s => s.snapped_from)) ? "unsnap" : "snap";
+  const k = INK.snap ? "unsnap" : "snap";
+  INK.snap = k === "snap";
   status(k === "snap" ? "snapping…" : "unsnapping…", true);
   const r = await fetch("/" + k, { method: "POST", body: JSON.stringify(INK) });
   if (!r.ok) { status(k + " failed"); return; }
@@ -602,12 +702,8 @@ $("#snap").onclick = async () => {
   INK = j.ink; sel.ids.clear(); INK.pages.forEach((_, i) => renderPage(i));
   setDirty(true); status(j.msg + " · unsaved");
 };
-$("#export").onclick = async () => {
-  if (dirty && !(await save())) return;
-  status("exporting…", true);
-  const r = await fetch("/export", { method: "POST" });
-  status(r.ok ? "exported → " + (await r.json()).pdf : "export failed", true);
-};
+$("#export").onclick = () => exportPdf(null);
+$("#tocbtn").onclick = toggleToc;
 addEventListener("wheel", e => { if (e.ctrlKey) onPinch(e); },
                  { passive: false });
 addEventListener("keydown", e => {
@@ -628,6 +724,7 @@ addEventListener("keydown", e => {
   else if (!mod && k === "p") setTool("pen");
   else if (!mod && k === "h") setTool("highlighter");
   else if (!mod && k === "e") setTool("eraser");
+  else if (!mod && k === "c") toggleToc();
 });
 addEventListener("beforeunload", e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
 init();

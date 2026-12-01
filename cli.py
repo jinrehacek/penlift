@@ -1,6 +1,8 @@
 """sdocx-ink: export and edit Samsung Notes (.sdocx) handwriting.
 
   sdocx-ink export note.sdocx [-o out.pdf] [--snap]   PDF with the ink drawn over the document
+           [--chapter "Linear codes"] [--pages 30-41]  ...or only one chapter / page range
+  sdocx-ink chapters note.sdocx                       list chapters (from the PDF bookmarks)
   sdocx-ink edit   note.sdocx [--port 8765]           browser editor (move, delete, draw, recolor)
   sdocx-ink extract note.sdocx                        write note.ink.json + note.bg.pdf only
 
@@ -14,6 +16,18 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import ink as inkmod  # noqa: E402
+
+
+def slug(title):
+    keep = "".join(ch if ch.isalnum() or ch in " -_.," else " " for ch in title)
+    return " ".join(keep.split())[:80]
+
+
+def chapter_out(path, chapter):
+    """note - Parent - Chapter.pdf (the parent keeps the 11 "Homework" sections apart)."""
+    import outline
+    parts = outline.path(chapter).split(" / ")[-2:]
+    return inkmod.stem(path) + " - " + " - ".join(slug(p) for p in parts) + ".pdf"
 
 
 def ink_path(src):
@@ -30,6 +44,10 @@ def main():
     e.add_argument("src")
     e.add_argument("-o", "--out")
     e.add_argument("--snap", action="store_true", help="snap straight highlights to text lines")
+    e.add_argument("--chapter", help="export one chapter: a (part of a) bookmark title")
+    e.add_argument("--pages", help="export a page range, e.g. 30-41 (1-based, inclusive)")
+    ch = sub.add_parser("chapters")
+    ch.add_argument("src")
     d = sub.add_parser("edit")
     d.add_argument("src")
     d.add_argument("--port", type=int, default=8765)
@@ -40,6 +58,13 @@ def main():
 
     if a.cmd == "extract":
         print(inkmod.extract(a.src))
+    elif a.cmd == "chapters":
+        import outline
+        path = ink_path(a.src)
+        ink = inkmod.load(path)
+        for c in outline.cached(inkmod.background_path(path, ink)):
+            n = sum(len(ink["pages"][i]["strokes"]) for i in range(c["page"], c["end"]))
+            print("%s%s  (p. %d-%d, %d strokes)" % ("  " * c["level"], c["title"], c["page"] + 1, c["end"], n))
     elif a.cmd == "export":
         import render
         path = ink_path(a.src)
@@ -52,7 +77,24 @@ def main():
             inkmod.save(res, tmp)
             print("snapped %d of %d highlights" % (done, total))
             path = tmp
-        render.main(path, out)
+        pages = chapter = None
+        if a.chapter:
+            import outline
+            ink = inkmod.load(path)
+            hits = outline.find(outline.cached(inkmod.background_path(path, ink)), a.chapter)
+            if len(hits) != 1:
+                sys.exit("chapter %r matches %d bookmarks%s\nnarrow it with a path, e.g. --chapter \"Linear codes/Homework\"" % (
+                         a.chapter, len(hits), "".join("\n  %s  (p. %d)" % (outline.path(h), h["page"] + 1) for h in hits[:20])))
+            chapter = hits[0]
+            pages = list(range(chapter["page"], chapter["end"]))
+            if not a.out:
+                out = chapter_out(path, chapter)
+        elif a.pages:
+            lo, _, hi = a.pages.partition("-")
+            pages = list(range(int(lo) - 1, int(hi or lo)))
+            if not a.out:
+                out = inkmod.stem(path) + " - p%s.pdf" % a.pages
+        render.main(path, out, pages, chapter)
         print(out)
     elif a.cmd == "edit":
         import serve

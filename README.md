@@ -10,6 +10,10 @@ Samsung Notes draws highlighters on top of the page with round ends. This tool d
 sdocx-ink export note.sdocx              # writes note.pdf
 sdocx-ink export note.sdocx --snap       # straight highlights snapped to the text lines -> note.snapped.pdf
 sdocx-ink edit note.sdocx                # opens the editor in the browser
+sdocx-ink chapters note.sdocx            # chapter list from the PDF bookmarks, with stroke counts
+sdocx-ink export note.sdocx --chapter "Linear codes"           # just that chapter, with its bookmarks
+sdocx-ink export note.sdocx --chapter "Linear codes/Homework"  # disambiguate repeated titles
+sdocx-ink export note.sdocx --pages 56-63
 ```
 
 The first run writes `note.ink.json` (the strokes) and `note.bg.pdf` (the document) next to the `.sdocx`. Later runs reuse `note.ink.json`, so edits carry into every export. Delete it to start over from the `.sdocx`.
@@ -27,9 +31,10 @@ Requires Python 3, `pikepdf`, `pycairo` and poppler's `pdftoppm` / `pdftotext`.
 | swatch / width field | recolor / resize the selection, or set it for new strokes |
 | Shift while drawing a highlight | straight line |
 | Ctrl+Z, Ctrl+Shift+Z | undo, redo |
+| C | chapters sidebar: click to jump, hover a row to export that chapter |
 | Ctrl+S | save `note.ink.json` (the first save keeps `note.ink.json.orig`) |
 
-The magnet button snaps highlights that cover a single text line; pressing it again restores them as drawn. Export writes `note.pdf`. Pinch or Ctrl+wheel zooms around the pointer; click the percentage to fit the width.
+The magnet button turns text snap on: highlights that cover a single text line, including ones you draw afterwards, snap to that line. Turning it off restores them as drawn. The setting is saved with the note. Export writes `note.pdf`. Pinch or Ctrl+wheel zooms around the pointer; click the percentage to fit the width.
 
 ## Scripting
 

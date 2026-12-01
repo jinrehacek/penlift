@@ -20,6 +20,8 @@ sys.path.insert(0, HERE)
 import ink as inkmod  # noqa: E402
 import render  # noqa: E402
 import snap as snapmod  # noqa: E402
+import outline  # noqa: E402
+import cli  # noqa: E402
 
 DPIS = (144, 216, 300, 432, 600, 864)  # resolution tiers the editor may ask for
 
@@ -34,8 +36,14 @@ class State:
         key = hashlib.sha1(os.path.abspath(self.bg).encode()).hexdigest()[:12]
         self.cache = os.path.join(tempfile.gettempdir(), "sdocx-ink-" + key)
         os.makedirs(self.cache, exist_ok=True)
+        self._lines = None
         self.locks = {}
         self.locks_guard = threading.Lock()
+
+    def lines(self):
+        if self._lines is None:
+            self._lines = snapmod.text_lines(self.bg)
+        return self._lines
 
     def page_png(self, i, dpi):
         out = os.path.join(self.cache, "t%d-%d.png" % (i, dpi))  # transparent background
@@ -72,6 +80,11 @@ def make_handler(st):
             if p == "/ink":
                 meta = {"name": os.path.basename(st.path), "sizes": st.sizes}
                 return self.send(200, json.dumps({"meta": meta, "ink": st.ink}))
+            if p == "/chapters":
+                chs = outline.public(outline.cached(st.bg))
+                for c in chs:
+                    c["path"] = outline.path(outline.cached(st.bg)[c["index"]])
+                return self.send(200, json.dumps(chs))
             if p == "/icon.svg":
                 with open(os.path.join(HERE, "icon.svg"), "rb") as f:
                     return self.send(200, f.read(), "image/svg+xml")
@@ -106,9 +119,20 @@ def make_handler(st):
                     st.ink = snapmod.unsnap(st.ink)
                     msg = "restored hand-drawn highlights"
                 return self.send(200, json.dumps({"ink": st.ink, "msg": msg}))
+            if self.path == "/snapstroke":
+                req = json.loads(body)
+                pw, lines = st.lines()[req["page"]]
+                snapped = snapmod.snap_stroke(req["stroke"], lines, st.ink["page_w"] / pw)
+                return self.send(200, json.dumps({"stroke": snapped}))
             if self.path == "/export":
-                out = inkmod.stem(st.path) + ".pdf"
-                render.main(st.path, out)
+                req = json.loads(body or b"{}")
+                if req.get("chapter") is not None:
+                    ch = outline.cached(st.bg)[int(req["chapter"])]
+                    out = cli.chapter_out(st.path, ch)
+                    render.main(st.path, out, list(range(ch["page"], ch["end"])), ch)
+                else:
+                    out = inkmod.stem(st.path) + ".pdf"
+                    render.main(st.path, out)
                 return self.send(200, json.dumps({"pdf": out}))
             self.send(404, "{}")
 

@@ -68,11 +68,62 @@ def _starts_mid_page(out, i, nxt):
     return nd is not None and nd["y"] is not None and nd["y"] > 0.15
 
 
+_cache = {}
+
+
+def cached(path):
+    import os
+    key = (path, os.path.getmtime(path))
+    if key not in _cache:
+        _cache[key] = chapters(path)
+        for i, c in enumerate(_cache[key]):
+            c["index"] = i
+            c["_all"] = _cache[key]
+            c["parent"] = next((d["index"] for d in reversed(_cache[key][:i]) if d["level"] < c["level"]), None)
+    return _cache[key]
+
+
+def chapters_in(c):
+    """The chapter itself and every bookmark nested under it."""
+    allc = c["_all"]
+    out = [c]
+    for d in allc[c["index"] + 1:]:
+        if d["level"] <= c["level"]:
+            break
+        out.append(d)
+    return out
+
+
+def public(chs):
+    return [{k: v for k, v in c.items() if k != "_all"} for c in chs]
+
+
+def path(c):
+    out = [c["title"]]
+    while c.get("parent") is not None:
+        c = c["_all"][c["parent"]]
+        out.append(c["title"])
+    return " / ".join(reversed(out))
+
+
 def find(chs, query):
-    """Chapters whose title contains query (case-insensitive); an exact match wins."""
-    q = query.lower().strip()
-    exact = [c for c in chs if c["title"].lower() == q]
-    return exact or [c for c in chs if q in c["title"].lower()]
+    """Chapters matching query, case-insensitive. "A / B" means B nested somewhere under A.
+    Each part may be a substring; an exact title match wins over substring matches."""
+    parts = [p.strip().lower() for p in query.split("/") if p.strip()]
+
+    def match(c, q):
+        return q in c["title"].lower()
+
+    def ancestors(c):
+        while c.get("parent") is not None:
+            c = c["_all"][c["parent"]]
+            yield c
+
+    hits = [c for c in chs if match(c, parts[-1])]
+    for q in reversed(parts[:-1]):
+        hits = [c for c in hits if any(match(a, q) for a in ancestors(c))]
+    exact = [c for c in hits if c["title"].lower() == parts[-1]]
+    return exact if len(exact) == 1 else hits
 
 
 if __name__ == "__main__":
