@@ -29,6 +29,20 @@ def _clean(pts, min_d):
     return out
 
 
+def curve(cr, pts):
+    """Path through pts as Catmull-Rom cubic Béziers (pts already in device units)."""
+    cr.move_to(*pts[0])
+    if len(pts) < 3:
+        for p in pts[1:]:
+            cr.line_to(*p)
+        return
+    n = len(pts)
+    for i in range(n - 1):
+        p0, p1, p2, p3 = pts[max(i - 1, 0)], pts[i], pts[i + 1], pts[min(i + 2, n - 1)]
+        cr.curve_to(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6,
+                    p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6, p2[0], p2[1])
+
+
 def draw_highlighter(cr, pts, width):
     """Flat-ended band whose end corners are rounded with radius r."""
     r = width * HL_CORNER
@@ -44,9 +58,7 @@ def draw_highlighter(cr, pts, width):
     cr.set_line_cap(cairo.LINE_CAP_BUTT)
     cr.set_line_join(cairo.LINE_JOIN_ROUND)
     cr.set_line_width(width)
-    cr.move_to(*pts[0])
-    for p in pts[1:]:
-        cr.line_to(*p)
+    curve(cr, pts)
     cr.stroke()
     # end cap: a short line along the end edge, round-capped, adds r beyond the end with rounded corners
     cr.set_line_cap(cairo.LINE_CAP_ROUND)
@@ -68,12 +80,15 @@ def draw_pen(cr, st, s):
     pres = [p for _, _, p in st["pts"]]
     cr.set_line_cap(cairo.LINE_CAP_ROUND)
     cr.set_source_rgba(*rgb(st), st["alpha"])
-    for j in range(max(1, len(pts) - 1)):
-        k = min(j + 1, len(pts) - 1)
+    n = len(pts)
+    for j in range(max(1, n - 1)):
+        k = min(j + 1, n - 1)
         pr = (pres[j] + pres[k]) / 2
         cr.set_line_width(st["width"] * s * PEN_GAIN * (1 - PRESSURE_MIX + PRESSURE_MIX * pr))
-        cr.move_to(*pts[j])
-        cr.line_to(*pts[k])
+        p0, p1, p2, p3 = pts[max(j - 1, 0)], pts[j], pts[k], pts[min(j + 2, n - 1)]
+        cr.move_to(*p1)  # one Catmull-Rom segment per pressure step
+        cr.curve_to(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6,
+                    p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6, p2[0], p2[1])
         cr.stroke()
 
 

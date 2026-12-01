@@ -56,12 +56,16 @@ html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--fg
 #status.dirty { color: var(--fg); }
 #status.dirty::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px;
   border-radius: 50%; background: #e3a008; vertical-align: 1px; }
-#pages { width: max-content; min-width: 100%; padding: 70px 56px 60vh; transform-origin: 0 0; will-change: transform; }
-.page { position: relative; width: var(--pw, 900px); margin: 0 auto 14px; background: #fff; box-shadow: var(--page-shadow); }
+#pages { width: max-content; min-width: 100%; padding: 70px 56px 60vh; transform-origin: 0 0; }
+.page { position: relative; width: var(--pw, 900px); margin: 0 auto 14px; background: #fff; box-shadow: var(--page-shadow);
+  content-visibility: auto; }  /* off-screen pages are not painted */
+#pages.pinching { will-change: transform; }
 .page img { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
 .page svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
 .page .num { position: absolute; left: -44px; top: 0; color: var(--muted); font-size: 12px; width: 36px; text-align: right; }
-.page svg { mix-blend-mode: multiply; }  /* highlights look like they sit under the text */
+.page svg.under { pointer-events: none; }  /* highlights sit under the transparent text image: no blending needed */
+#live { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 5; }
+#live.hl { mix-blend-mode: multiply; }
 body.drawing svg { cursor: crosshair; }
 body.erasing svg { cursor: cell; }
 </style>
@@ -90,6 +94,7 @@ body.erasing svg { cursor: cell; }
   <button class="primary" id="export" title="Export PDF"><svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>Export</button>
 </div>
 <div id="status"></div>
+<canvas id="live"></canvas>
 <div id="pages"></div>
 <script>
 "use strict";
@@ -170,6 +175,17 @@ function cleanPts(pts, minD) {
   return out;
 }
 const ptsAttr = (P) => P.map(p => p[0].toFixed(2) + "," + p[1].toFixed(2)).join(" ");
+// smooth SVG path through the points (Catmull-Rom as cubic Béziers), so sparse samples don't show corners
+function curveD(P) {
+  const f = (v) => v.toFixed(2);
+  if (P.length < 3) return "M" + P.map(p => f(p[0]) + " " + f(p[1])).join(" L") + (P.length === 1 ? " l0 0" : "");
+  let d = `M${f(P[0][0])} ${f(P[0][1])}`;
+  for (let i = 0; i < P.length - 1; i++) {
+    const p0 = P[Math.max(i - 1, 0)], p1 = P[i], p2 = P[i + 1], p3 = P[Math.min(i + 2, P.length - 1)];
+    d += `C${f(p1[0] + (p2[0] - p0[0]) / 6)} ${f(p1[1] + (p2[1] - p0[1]) / 6)} ${f(p2[0] - (p3[0] - p1[0]) / 6)} ${f(p2[1] - (p3[1] - p1[1]) / 6)} ${f(p2[0])} ${f(p2[1])}`;
+  }
+  return d;
+}
 
 // ---------- drawing ----------
 function drawHighlighter(g, s, extra = {}) {
@@ -183,7 +199,7 @@ function drawHighlighter(g, s, extra = {}) {
     ends.push([P[e], [-dy, dx]]);
   }
   const grp = el("g", { "data-id": s.id, ...extra }, g);
-  el("polyline", { points: ptsAttr(P), fill: "none", "stroke-width": w, "stroke-linecap": "butt",
+  el("path", { d: curveD(P), fill: "none", "stroke-width": w, "stroke-linecap": "butt",
                    "stroke-linejoin": "round" }, grp);
   const h = w / 2 - r;
   for (const [[x, y], [nx, ny]] of ends)
@@ -192,7 +208,7 @@ function drawHighlighter(g, s, extra = {}) {
   return grp;
 }
 function drawPen(g, s, extra = {}) {
-  return el("polyline", { "data-id": s.id, points: ptsAttr(s.pts), fill: "none", stroke: s.color,
+  return el("path", { "data-id": s.id, d: curveD(s.pts), fill: "none", stroke: s.color,
     "stroke-opacity": s.alpha, "stroke-width": renderWidth(s), "stroke-linecap": "round",
     "stroke-linejoin": "round", ...extra }, g);
 }
@@ -228,7 +244,7 @@ function renderSelection(dx = 0, dy = 0) {
     } else {
       const r = renderWidth(s) / 2, p = bbox(s);
       b = [p[0] - r, p[1] - r, p[2] + r, p[3] + r];
-      el("polyline", { points: ptsAttr(s.pts), fill: "none", style: "stroke:var(--sel)", "stroke-width": renderWidth(s) + 6,
+      el("path", { d: curveD(s.pts), fill: "none", style: "stroke:var(--sel)", "stroke-width": renderWidth(s) + 6,
                        "stroke-linecap": "round", "stroke-linejoin": "round", ...tr }, ui);
     }
     B = [Math.min(B[0], b[0]), Math.min(B[1], b[1]), Math.max(B[2], b[2]), Math.max(B[3], b[3])];
@@ -236,10 +252,60 @@ function renderSelection(dx = 0, dy = 0) {
   el("rect", { x: B[0] - 4, y: B[1] - 4, width: B[2] - B[0] + 8, height: B[3] - B[1] + 8, fill: "none",
                style: "stroke:var(--accent)", "stroke-width": 1.5, "stroke-dasharray": "6 4",
                "vector-effect": "non-scaling-stroke", ...tr }, ui);
-  for (const e of pg.svg.querySelectorAll("[data-id]"))
+  for (const e of pg.div.querySelectorAll("[data-id]"))
     if (sel.ids.has(e.getAttribute("data-id"))) {
       if (dx || dy) e.setAttribute("transform", `translate(${dx} ${dy})`); else e.removeAttribute("transform");
     }
+}
+
+// ---------- live ink: a low-latency canvas while the pen is down ----------
+const RAW = "onpointerrawupdate" in window;
+const live = { cv: null, ctx: null, dpr: 1 };
+function liveInit() {
+  live.cv = $("#live");
+  live.ctx = live.cv.getContext("2d", { desynchronized: true });
+  const size = () => { live.dpr = devicePixelRatio || 1; live.cv.width = innerWidth * live.dpr; live.cv.height = innerHeight * live.dpr; };
+  size(); addEventListener("resize", size);
+}
+function liveStart(pg, s) {
+  const m = pg.svg.getScreenCTM();  // page units -> client px
+  const hl = s.tool === "highlighter";
+  live.cv.style.opacity = hl ? s.alpha : 1;
+  live.cv.classList.toggle("hl", hl);  // blend only while a highlight is being drawn
+  liveClear();
+  return { m, inv: m.inverse(), k: m.a * live.dpr, drawn: 0, hl };
+}
+function liveClear() { live.ctx.clearRect(0, 0, live.cv.width, live.cv.height); }
+function liveAdd(d) {
+  const c = live.ctx, L = d.live, P = d.s.pts, m = L.m, r = live.dpr;
+  const X = (p) => (m.a * p[0] + m.c * p[1] + m.e) * r, Y = (p) => (m.b * p[0] + m.d * p[1] + m.f) * r;
+  c.strokeStyle = d.s.color; c.lineCap = "round"; c.lineJoin = "round";
+  if (L.hl) {  // highlighter: one path, redrawn (cheap on canvas), so its alpha never stacks
+    liveClear(); c.lineWidth = d.s.width * L.k; c.lineCap = "butt";
+    c.beginPath(); c.moveTo(X(P[0]), Y(P[0]));
+    for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i];
+      c.quadraticCurveTo(X(a), Y(a), (X(a) + X(b)) / 2, (Y(a) + Y(b)) / 2); }
+    c.lineTo(X(P[P.length - 1]), Y(P[P.length - 1])); c.stroke();
+    return;
+  }
+  // pen: draw only the new segments, each a quadratic through the previous point's midpoints
+  for (let i = Math.max(1, L.drawn); i < P.length; i++) {
+    const a = P[Math.max(i - 2, 0)], b = P[i - 1], n = P[i];
+    c.lineWidth = Math.max(0.5, d.s.width * PEN_GAIN * (1 - PRESSURE_MIX + PRESSURE_MIX * n[2]) * L.k);
+    c.beginPath();
+    c.moveTo((X(a) + X(b)) / 2, (Y(a) + Y(b)) / 2);
+    c.quadraticCurveTo(X(b), Y(b), (X(b) + X(n)) / 2, (Y(b) + Y(n)) / 2);
+    c.stroke();
+  }
+  if (P.length === 1) { c.beginPath(); c.arc(X(P[0]), Y(P[0]), d.s.width * PEN_GAIN * L.k / 2, 0, 7); c.fillStyle = d.s.color; c.fill(); }
+  L.drawn = P.length;
+}
+function appendStroke(pi, s) {
+  const pg = pages[pi];
+  if (s.tool !== "highlighter") return drawPen(pg.gPen, s);
+  let g = [...pg.gHl.children].find(x => x.getAttribute("stroke") === s.color && +x.getAttribute("opacity") === s.alpha);
+  if (!g) g = el("g", { stroke: s.color, opacity: s.alpha }, pg.gHl);
+  drawHighlighter(g, s);
 }
 
 // ---------- undo ----------
@@ -319,7 +385,8 @@ function onDown(pi, e) {
     const p = e.pointerType === "mouse" ? 0.5 : (e.pressure || 0.5);
     const s = { id: crypto.randomUUID(), tool, color, alpha: tool === "highlighter" ? 0.57 : 1,
                 width: width[tool], pts: [[x, y, p]] };
-    drag = { kind: "draw", pi, s, el: null };
+    drag = { kind: "draw", pi, s, live: liveStart(pg, s) };
+    liveAdd(drag);
   }
 }
 function onMove(pi, e) {
@@ -335,19 +402,17 @@ function onMove(pi, e) {
   } else if (drag.kind === "erase") {
     eraseAt(pi, x, y);
   } else if (drag.kind === "draw") {
+    if (RAW && e.type === "pointermove") return;  // pointerrawupdate already delivered these points
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
-    for (const ev of evs) {
-      const [cx, cy] = toPage(pg, ev);
+    const m = drag.live.inv;
+    for (const ev of evs.length ? evs : [e]) {
+      const cx = m.a * ev.clientX + m.c * ev.clientY + m.e, cy = m.b * ev.clientX + m.d * ev.clientY + m.f;
       const p = ev.pointerType === "mouse" ? 0.5 : (ev.pressure || 0.5);
       const s = drag.s;
       if (tool === "highlighter" && e.shiftKey) s.pts = [s.pts[0], [cx, cy, p]];
       else s.pts.push([cx, cy, p]);
     }
-    if (drag.el) drag.el.remove();
-    if (drag.s.tool === "highlighter") {
-      drag.el = el("g", { stroke: color, opacity: .57 }, pg.gUi);
-      drawHighlighter(drag.el, drag.s);
-    } else drag.el = drawPen(pg.gUi, drag.s);
+    liveAdd(drag);
   }
 }
 function onUp(pi, e) {
@@ -366,17 +431,18 @@ function onUp(pi, e) {
   } else if (d.kind === "erase") {
     if (!d.n) undoStack.pop();
   } else if (d.kind === "draw") {
-    if (d.el) d.el.remove();
     snapshot(pi);
     INK.pages[pi].strokes.push(d.s);
-    renderPage(pi);
+    appendStroke(pi, d.s);  // just this stroke, not the whole page
+    requestAnimationFrame(() => { liveClear(); live.cv.classList.remove("hl"); });
   }
 }
 function eraseAt(pi, x, y) {
   const hit = hitTest(pi, x, y, tolUnits(pages[pi]));
   if (!hit) return;
   INK.pages[pi].strokes = INK.pages[pi].strokes.filter(s => s !== hit);
-  drag.n++; renderPage(pi);
+  drag.n++;
+  for (const e of pages[pi].div.querySelectorAll(`[data-id="${hit.id}"]`)) e.remove();
 }
 
 // ---------- ui ----------
@@ -410,6 +476,18 @@ function buildSwatches() {
   wrap.appendChild(pick); box.appendChild(wrap);
 }
 const clampZoom = (z) => Math.max(300, Math.min(4000, z));
+// page backgrounds: the lowest server tier that is at least as sharp as the screen needs.
+// A sharper image is preloaded off-screen and swapped in, so nothing flickers; never downgraded.
+const DPIS = [144, 216, 300, 432, 600, 864];
+function sharpen(pg) {
+  const need = zoom * (window.devicePixelRatio || 1) / (pg.wpt / 72);
+  const dpi = DPIS.find(d => d >= need) || DPIS[DPIS.length - 1];
+  if (dpi <= pg.dpi || pg.loading >= dpi) return;
+  pg.loading = dpi;
+  const im = new Image();
+  im.onload = () => { if (dpi > pg.dpi) { pg.dpi = dpi; pg.div.querySelector("img").src = im.src; } };
+  im.src = `/bg/${pg.i}.png?dpi=${dpi}`;
+}
 // the page under (cx, cy) and the fractional position of that point on it
 function anchorAt(cx, cy) {
   let best = pages[0], bd = Infinity;
@@ -426,6 +504,7 @@ function setZoom(z, cx = innerWidth / 2, cy = innerHeight / 2, anchor = null) {
   zoom = clampZoom(z);
   document.documentElement.style.setProperty("--pw", zoom + "px");
   $("#zlabel").textContent = Math.round(zoom / 9) + "%";
+  for (const pg of pages) if (pg.near) sharpen(pg);
   if (!a) return;
   const r = a.pg.div.getBoundingClientRect();  // forces the new layout
   scrollBy(r.left + a.fx * r.width - a.cx, r.top + a.fy * r.height - a.cy);
@@ -440,6 +519,7 @@ function onPinch(e) {
     const r = root.getBoundingClientRect();
     pinch = { k: 1, a: anchorAt(e.clientX, e.clientY), ox: e.clientX - r.left, oy: e.clientY - r.top, t: 0 };
     root.style.transformOrigin = `${pinch.ox}px ${pinch.oy}px`;
+    root.classList.add("pinching");
   }
   const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
   pinch.k = clampZoom(zoom * pinch.k * Math.exp(-dy * 0.01)) / zoom;
@@ -448,7 +528,7 @@ function onPinch(e) {
   clearTimeout(pinch.t);
   pinch.t = setTimeout(() => {
     const p = pinch; pinch = null;
-    root.style.transform = "";
+    root.style.transform = ""; root.classList.remove("pinching");
     setZoom(zoom * p.k, p.a.cx, p.a.cy, p.a);
   }, 150);
 }
@@ -464,20 +544,24 @@ async function init() {
   document.title = META.name.replace(/\.ink\.json$/, "") + " – ink";
   const root = $("#pages"), jump = $("#jump");
   const io = new IntersectionObserver(es => es.forEach(en => {
-    if (en.isIntersecting) { const img = en.target.querySelector("img"); if (!img.src) img.src = img.dataset.src; }
+    const pg = pages.find(p => p.div === en.target);
+    pg.near = en.isIntersecting;
+    if (pg.near) sharpen(pg);
   }), { rootMargin: "1500px" });
   META.sizes.forEach((b, i) => {
     const h = PW * (b[3] - b[1]) / (b[2] - b[0]);
     const div = document.createElement("div");
     div.className = "page"; div.style.aspectRatio = `${b[2] - b[0]} / ${b[3] - b[1]}`; div.id = "p" + (i + 1);
     const num = document.createElement("div"); num.className = "num"; num.textContent = i + 1; div.appendChild(num);
-    const img = document.createElement("img"); img.dataset.src = `/bg/${i}.png`; img.alt = ""; div.appendChild(img);
+    const under = el("svg", { viewBox: `0 0 ${PW} ${h}`, class: "under" }); div.appendChild(under);
+    const img = document.createElement("img"); img.alt = ""; div.appendChild(img);
     const svg = el("svg", { viewBox: `0 0 ${PW} ${h}` });
-    const gHl = el("g", { class: "hl" }, svg), gPen = el("g", {}, svg), gUi = el("g", {}, svg);
+    const gHl = el("g", {}, under), gPen = el("g", {}, svg), gUi = el("g", {}, svg);
     div.appendChild(svg); root.appendChild(div); io.observe(div);
-    pages.push({ div, svg, gHl, gPen, gUi, h });
+    pages.push({ div, svg, gHl, gPen, gUi, h, i, dpi: 0, wpt: b[2] - b[0], near: false });
     svg.addEventListener("pointerdown", e => onDown(i, e));
     svg.addEventListener("pointermove", e => onMove(i, e));
+    if (RAW) svg.addEventListener("pointerrawupdate", e => { if (drag && drag.kind === "draw") onMove(i, e); });
     svg.addEventListener("pointerup", e => onUp(i, e));
     svg.addEventListener("pointercancel", e => onUp(i, e));
     renderPage(i);
@@ -486,7 +570,7 @@ async function init() {
     o.textContent = `page ${i + 1}` + (n ? `  (${n})` : ""); jump.appendChild(o);
   });
   jump.onchange = () => document.getElementById("p" + jump.value).scrollIntoView({ block: "start" });
-  buildSwatches(); setTool("select"); setZoom(zoom); status("loaded");
+  liveInit(); buildSwatches(); setTool("select"); setZoom(zoom); status("loaded");
   $("#wval").textContent = $("#width").value = width.pen;
   let ticking = false;
   addEventListener("scroll", () => {

@@ -21,7 +21,7 @@ import ink as inkmod  # noqa: E402
 import render  # noqa: E402
 import snap as snapmod  # noqa: E402
 
-DPI = 144
+DPIS = (144, 216, 300, 432, 600, 864)  # resolution tiers the editor may ask for
 
 
 class State:
@@ -34,14 +34,17 @@ class State:
         key = hashlib.sha1(os.path.abspath(self.bg).encode()).hexdigest()[:12]
         self.cache = os.path.join(tempfile.gettempdir(), "sdocx-ink-" + key)
         os.makedirs(self.cache, exist_ok=True)
-        self.lock = threading.Lock()
+        self.locks = {}
+        self.locks_guard = threading.Lock()
 
-    def page_png(self, i):
-        out = os.path.join(self.cache, "p%d.png" % i)
+    def page_png(self, i, dpi):
+        out = os.path.join(self.cache, "t%d-%d.png" % (i, dpi))  # transparent background
         if not os.path.exists(out):
-            with self.lock:
+            with self.locks_guard:
+                lock = self.locks.setdefault(out, threading.Lock())
+            with lock:  # one render per image; different pages render in parallel
                 if not os.path.exists(out):
-                    subprocess.run(["pdftoppm", "-r", str(DPI), "-png", "-singlefile", "-f", str(i + 1),
+                    subprocess.run(["pdftocairo", "-png", "-transp", "-r", str(dpi), "-singlefile", "-f", str(i + 1),
                                     "-l", str(i + 1), self.bg, out[:-4]], check=True)
         return out
 
@@ -73,12 +76,14 @@ def make_handler(st):
                 with open(os.path.join(HERE, "icon.svg"), "rb") as f:
                     return self.send(200, f.read(), "image/svg+xml")
             if p.startswith("/bg/") and p.endswith(".png"):
+                q = dict(kv.split("=", 1) for kv in self.path.partition("?")[2].split("&") if "=" in kv)
                 try:
                     i = int(p[4:-4])
-                    assert 0 <= i < len(st.sizes)
+                    dpi = int(q.get("dpi", DPIS[0]))
+                    assert 0 <= i < len(st.sizes) and dpi in DPIS
                 except (ValueError, AssertionError):
                     return self.send(404, "{}")
-                with open(st.page_png(i), "rb") as f:
+                with open(st.page_png(i, dpi), "rb") as f:
                     return self.send(200, f.read(), "image/png")
             self.send(404, "{}")
 
