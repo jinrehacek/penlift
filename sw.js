@@ -1,6 +1,6 @@
 // Minimal service worker: makes the app installable and keeps the app shell available offline.
 // Notes, page images and saves always go to the server (network first, never served stale).
-const SHELL = "ink-shell-v1";
+const SHELL = "penlift-shell-v1";
 const ASSETS = ["/icon.svg", "/icon-192.png", "/icon-512.png", "/manifest.webmanifest"];
 self.addEventListener("install", (e) => e.waitUntil(caches.open(SHELL).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) => e.waitUntil(

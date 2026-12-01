@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ink editor</title>
+<title>Penlift</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#14215c">
@@ -886,7 +886,7 @@ function fitPage() {
 async function zoomTo(kind) {
   if (kind === "text" && !TEXTBOX) {
     status("finding the text column…", true);
-    if (!(await loadTextbox())) { status("fit text unavailable: restart sdocx-ink to update the server"); return; }
+    if (!(await loadTextbox())) { status("fit text unavailable: restart penlift to update the server"); return; }
     status("fit text");
   }
   zoomMode = ["width", "page", "text"].includes(kind) ? kind : null;
@@ -990,7 +990,7 @@ async function init() {
   INK = r.ink; META = r.meta; PW = INK.page_w;
   if (META.library) $("#home").hidden = false;
   loadSettings();
-  document.title = META.name.replace(/\.ink\.json$/, "") + " – ink";
+  document.title = META.name.replace(/\.ink\.json$/, "") + " – Penlift";
   const root = $("#pages"), jump = $("#jump");
   const io = new IntersectionObserver(es => es.forEach(en => {
     const pg = pages.find(p => p.div === en.target);

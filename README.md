@@ -1,13 +1,13 @@
-# sdocx-ink
+# Penlift
 
-Export handwriting from Samsung Notes `.sdocx` files to clean PDFs, and edit the ink before exporting.
+Lift your handwriting out of Samsung Notes: export `.sdocx` files to clean PDFs, and edit the ink before exporting.
 
 Samsung Notes draws highlighters on top of the page with round ends. This tool draws them under the text, with flat ends and slightly rounded corners. Pen ink is vector output, so it stays sharp at any zoom.
 
 ## Library
 
 ```sh
-sdocx-ink serve                          # http://127.0.0.1:8765, notes kept in ~/.local/share/sdocx-ink
+penlift serve                          # http://127.0.0.1:8765, notes kept in ~/.local/share/penlift
 ```
 
 Drop `.sdocx` exports (or any PDF) onto the page to add them. Handwritten notes without a PDF work too: their pages get Samsung's paper color and dot or line template. Each note opens in the editor; the card menu exports, renames or deletes it. Deleted notes move to `trash/` in the library folder.
@@ -17,21 +17,21 @@ It is a PWA: on `localhost` or over HTTPS, Chrome and Edge offer "Install app", 
 ### Self-hosting with Docker
 
 ```sh
-docker compose up -d                     # or: podman build -t sdocx-ink . && podman run -p 8765:8765 -v ./data:/data -e SDOCX_INK_PASSWORD=... sdocx-ink
+docker compose up -d                     # or: podman build -t penlift . && podman run -p 8765:8765 -v ./data:/data -e PENLIFT_PASSWORD=... penlift
 ```
 
-Notes live in `./data`. Set `SDOCX_INK_PASSWORD` in `compose.yaml`: the server then asks for it (HTTP Basic auth, any user name). Without a password, anyone who can reach the port can read and change your notes. Put it behind HTTPS (a reverse proxy or Tailscale) before exposing it beyond your network, since Basic auth sends the password with every request.
+Notes live in `./data`. Set `PENLIFT_PASSWORD` in `compose.yaml`: the server then asks for it (HTTP Basic auth, any user name). Without a password, anyone who can reach the port can read and change your notes. Put it behind HTTPS (a reverse proxy or Tailscale) before exposing it beyond your network, since Basic auth sends the password with every request.
 
 ## Command line
 
 ```sh
-sdocx-ink export note.sdocx              # writes note.pdf
-sdocx-ink export note.sdocx --snap       # straight highlights snapped to the text lines -> note.snapped.pdf
-sdocx-ink edit note.sdocx                # opens the editor in the browser
-sdocx-ink chapters note.sdocx            # chapter list from the PDF bookmarks, with stroke counts
-sdocx-ink export note.sdocx --chapter "Linear codes"           # just that chapter, with its bookmarks
-sdocx-ink export note.sdocx --chapter "Linear codes/Homework"  # disambiguate repeated titles
-sdocx-ink export note.sdocx --pages 56-63
+penlift export note.sdocx              # writes note.pdf
+penlift export note.sdocx --snap       # straight highlights snapped to the text lines -> note.snapped.pdf
+penlift edit note.sdocx                # opens the editor in the browser
+penlift chapters note.sdocx            # chapter list from the PDF bookmarks, with stroke counts
+penlift export note.sdocx --chapter "Linear codes"           # just that chapter, with its bookmarks
+penlift export note.sdocx --chapter "Linear codes/Homework"  # disambiguate repeated titles
+penlift export note.sdocx --pages 56-63
 ```
 
 The first run writes `note.ink.json` (the strokes) and `note.bg.pdf` (the document) next to the `.sdocx`. Later runs reuse `note.ink.json`, so edits carry into every export. Delete it to start over from the `.sdocx`.
@@ -88,3 +88,7 @@ Fountain-pen width follows Samsung's own rules (`fountain.py`): pressure, pen ti
 Not supported yet: images, including handwriting converted to typeset formulas (stored in Samsung's `.spi` image codec), text boxes and shapes.
 
 Prior work: [twangodev/sdocx](https://github.com/twangodev/sdocx) (GPL) and [bxff/samsung-notes-format](https://github.com/bxff/samsung-notes-format). `fountain.py` is a Python port of the fountain-pen width rules from twangodev/sdocx; the page header and template rules also follow its notes. No other code is taken from either.
+
+## License
+
+GPL-3.0. See [LICENSE](LICENSE).

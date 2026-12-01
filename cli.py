@@ -1,11 +1,11 @@
-"""sdocx-ink: export and edit Samsung Notes (.sdocx) handwriting.
+"""Penlift: lift your handwriting out of Samsung Notes (.sdocx) into clean PDFs.
 
-  sdocx-ink export note.sdocx [-o out.pdf] [--snap]   PDF with the ink drawn over the document
+  penlift export note.sdocx [-o out.pdf] [--snap]   PDF with the ink drawn over the document
            [--chapter "Linear codes"] [--pages 30-41]  ...or only one chapter / page range
-  sdocx-ink chapters note.sdocx                       list chapters (from the PDF bookmarks)
-  sdocx-ink serve  [--data DIR] [--host 0.0.0.0]     note library: upload, open, edit, export
-  sdocx-ink edit   note.sdocx [--port 8765]           browser editor for one file (no library)
-  sdocx-ink extract note.sdocx                        write note.ink.json + note.bg.pdf only
+  penlift chapters note.sdocx                       list chapters (from the PDF bookmarks)
+  penlift serve  [--data DIR] [--host 0.0.0.0]     note library: upload, open, edit, export
+  penlift edit   note.sdocx [--port 8765]           browser editor for one file (no library)
+  penlift extract note.sdocx                        write note.ink.json + note.bg.pdf only
 
 The first run on note.sdocx writes note.ink.json next to it; later runs reuse that file, so
 edits made in the editor (or by script) carry into every export.
@@ -39,7 +39,7 @@ def ink_path(src):
 
 
 def main():
-    ap = argparse.ArgumentParser(prog="sdocx-ink", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(prog="penlift", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     e = sub.add_parser("export")
     e.add_argument("src")
@@ -50,8 +50,8 @@ def main():
     ch = sub.add_parser("chapters")
     ch.add_argument("src")
     sv = sub.add_parser("serve", help="note library in the browser (upload, open, export)")
-    sv.add_argument("--data", help="library folder (default ~/.local/share/sdocx-ink, or $SDOCX_INK_DATA)")
-    sv.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to serve other devices; set SDOCX_INK_PASSWORD")
+    sv.add_argument("--data", help="library folder (default ~/.local/share/penlift, or $PENLIFT_DATA)")
+    sv.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to serve other devices; set PENLIFT_PASSWORD")
     sv.add_argument("--port", type=int, default=8765)
     sv.add_argument("--no-open", action="store_true")
     d = sub.add_parser("edit")

@@ -1,16 +1,16 @@
-"""sdocx-ink server: a library of notes plus the ink editor.
+"""penlift server: a library of notes plus the ink editor.
 
-  sdocx-ink serve [--data DIR] [--host 127.0.0.1] [--port 8765]   library (upload, list, open, export)
-  sdocx-ink edit note.sdocx                                        one file, no library
+  penlift serve [--data DIR] [--host 127.0.0.1] [--port 8765]   library (upload, list, open, export)
+  penlift edit note.sdocx                                        one file, no library
 
-Library layout (DIR, default ~/.local/share/sdocx-ink):
+Library layout (DIR, default ~/.local/share/penlift):
   notes/<id>/meta.json     {"id", "name", "created", "source"}
   notes/<id>/source.sdocx  (or source.pdf) as uploaded
   notes/<id>/note.ink.json, note.bg.pdf, thumb.png, exports/
   trash/<id>/              deleted notes are moved here, never removed
   settings.json            editor settings shared by all notes (favorite pens)
 
-Set SDOCX_INK_PASSWORD to require HTTP Basic auth (any user name).
+Set PENLIFT_PASSWORD to require HTTP Basic auth (any user name).
 """
 import argparse
 import base64
@@ -55,7 +55,7 @@ class Note:
         pdf = pikepdf.open(self.bg)
         self.sizes = [[float(v) for v in p.mediabox] for p in pdf.pages]
         key = hashlib.sha1(os.path.abspath(self.bg).encode()).hexdigest()[:12]
-        self.cache = os.path.join(tempfile.gettempdir(), "sdocx-ink-" + key)
+        self.cache = os.path.join(tempfile.gettempdir(), "penlift-" + key)
         os.makedirs(self.cache, exist_ok=True)
         self._lines = None
         self.locks = {}
@@ -198,7 +198,7 @@ class Library:
 
     # --- settings (favorite pens etc.) ---
     def settings_path(self):
-        base = self.data or os.path.join(os.path.expanduser("~"), ".config", "sdocx-ink")
+        base = self.data or os.path.join(os.path.expanduser("~"), ".config", "penlift")
         os.makedirs(base, exist_ok=True)
         return os.path.join(base, "settings.json")
 
@@ -252,7 +252,7 @@ def make_handler(lib, password=None):
                         return True
                 except ValueError:
                     pass
-            self.send(401, "{}", extra={"WWW-Authenticate": 'Basic realm="sdocx-ink"'})
+            self.send(401, "{}", extra={"WWW-Authenticate": 'Basic realm="penlift"'})
             return False
 
         def route(self):
@@ -406,9 +406,9 @@ def make_handler(lib, password=None):
 def serve(lib, host, port, open_browser, password=None):
     srv = http.server.ThreadingHTTPServer((host, port), make_handler(lib, password))
     url = "http://%s:%d/" % ("127.0.0.1" if host in ("0.0.0.0", "::") else host, port)
-    print("sdocx-ink at", url, flush=True)
+    print("penlift at", url, flush=True)
     if host not in ("127.0.0.1", "localhost", "::1") and not password:
-        print("warning: listening on %s without SDOCX_INK_PASSWORD; anyone who can reach it can read and change notes"
+        print("warning: listening on %s without PENLIFT_PASSWORD; anyone who can reach it can read and change notes"
               % host, flush=True)
     if open_browser:
         webbrowser.open(url)
@@ -416,8 +416,8 @@ def serve(lib, host, port, open_browser, password=None):
 
 
 def default_data():
-    return os.environ.get("SDOCX_INK_DATA") or os.path.join(
-        os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share"), "sdocx-ink")
+    return os.environ.get("PENLIFT_DATA") or os.path.join(
+        os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share"), "penlift")
 
 
 def main(argv=None):
@@ -428,7 +428,7 @@ def main(argv=None):
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-open", action="store_true")
     a = ap.parse_args(argv)
-    pw = os.environ.get("SDOCX_INK_PASSWORD") or None
+    pw = os.environ.get("PENLIFT_PASSWORD") or None
     if a.src:
         path = a.src
         if path.endswith(".sdocx"):

@@ -1,6 +1,6 @@
 {
-  "name": "Ink library",
-  "short_name": "Ink",
+  "name": "Penlift",
+  "short_name": "Penlift",
   "description": "Samsung Notes handwriting over your PDFs: edit, snap highlights, export.",
   "start_url": "/",
   "scope": "/",
