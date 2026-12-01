@@ -5,7 +5,8 @@ python3 snap.py note.ink.json out.ink.json [lines|smart]
 A highlighter stroke is snapped when it is roughly a straight horizontal line, the
 text it covers sits on a single line, and that text is real PDF text (pdftotext finds it).
 The snapped stroke runs from the first to the last covered word, centred on the line, with
-a height a little larger than the line's text. Everything else stays as drawn.
+a height a little larger than the line's text but short of the rows above and below.
+Everything else stays as drawn.
 """
 import copy
 import math
@@ -24,6 +25,24 @@ PAGE = re.compile(r'<page width="([\d.]+)" height="([\d.]+)">')
 PAD_X = 0.25      # horizontal padding beyond first/last word, x line height
 HEIGHT = 1.35     # band height, x line height
 MAX_WOBBLE = 0.6  # a stroke counts as straight if its points span < this x width vertically
+FILL = 0.9        # band height cap, x the distance to the nearest text row above or below
+
+
+def fit_height(lines, k, x0, y0, x1, y1):
+    """Band height for a row of text with core box (x0, y0, x1, y1), page units.
+    pdftotext boxes are taller than the line spacing, so HEIGHT x box height would spill into the
+    rows above and below; cap it at FILL x the distance to the nearest neighbouring row."""
+    h, c = y1 - y0, (y0 + y1) / 2
+    gap = None
+    for words in lines:
+        for w in words:
+            wx0, wy0, wx1, wy1 = w[0] * k, w[1] * k, w[2] * k, w[3] * k
+            if wx1 < x0 or wx0 > x1 or abs((wy1 - wy0) - h) > 0.15 * h:
+                continue  # elsewhere on the page, or a sub/superscript
+            d = abs((wy0 + wy1) / 2 - c)
+            if d > 0.6 * h and (gap is None or d < gap):
+                gap = d
+    return min(HEIGHT * h, FILL * gap) if gap else HEIGHT * h
 
 
 def text_lines(pdf):
@@ -74,7 +93,7 @@ def snap_stroke(s, lines, k):
     h = y1 - y0
     x0 = min(b[0] for b in words) - PAD_X * h
     x1 = max(b[2] for b in words) + PAD_X * h
-    width = HEIGHT * h
+    width = fit_height(lines, k, x0, y0, x1, y1)
     ext = width * HL_EXTEND
     yc = (y0 + y1) / 2
     a, b = x0 + ext, x1 - ext
@@ -179,7 +198,7 @@ def smart_snap_stroke(s, lines, k, body_h=None):
         y0, y1 = r["core"]
         h = y1 - y0
         x0, x1 = min(v[0] for v in r["words"]), max(v[2] for v in r["words"])
-        return _band(s, x0 - PAD_X * h, x1 + PAD_X * h, (y0 + y1) / 2, HEIGHT * h)
+        return _band(s, x0 - PAD_X * h, x1 + PAD_X * h, (y0 + y1) / 2, fit_height(lines, k, x0, y0, x1, y1))
 
     per_row = statistics.median(len(r["words"]) for r in rows)
     if len(rows) >= 2 and per_row >= 4:
