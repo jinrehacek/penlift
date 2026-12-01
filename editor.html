@@ -832,14 +832,24 @@ let OCC = { top: 0, bottom: 0, left: 0, right: 0 };
 // fit width: the page runs edge to edge under the floating panels (no side padding, see body.fitw)
 const fitWidth = () => clampZoom(document.documentElement.clientWidth);
 // fit text (experimental): the text column, not the paper, fills the width; margins scroll out of view
-let TEXTBOX = { x0: 0, x1: 1 };
-const fitText = () => clampZoom(document.documentElement.clientWidth * 0.97 / Math.max(0.2, TEXTBOX.x1 - TEXTBOX.x0));
+let TEXTBOX = null, textboxReq = null;
+function loadTextbox() {  // the text column comes from the server's text positions; fetched once
+  textboxReq = textboxReq || fetch("textbox").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(t => (TEXTBOX = t)).catch(() => { textboxReq = null; return null; });
+  return textboxReq;
+}
+const fitText = () => TEXTBOX ? clampZoom(document.documentElement.clientWidth * 0.97 / Math.max(0.2, TEXTBOX.x1 - TEXTBOX.x0)) : fitWidth();
 function fitPage() {
   const a = pages.length ? anchorAt(innerWidth / 2, innerHeight / 2).pg : null;
   const ratio = a ? a.wpt / (META.sizes[a.i][3] - META.sizes[a.i][1]) : 612 / 792;
   return clampZoom((innerHeight - OCC.top - OCC.bottom - 4) * ratio);  // the page fills the height under the panels
 }
-function zoomTo(kind) {
+async function zoomTo(kind) {
+  if (kind === "text" && !TEXTBOX) {
+    status("finding the text column…", true);
+    if (!(await loadTextbox())) { status("fit text unavailable: restart sdocx-ink to update the server"); return; }
+    status("fit text");
+  }
   zoomMode = ["width", "page", "text"].includes(kind) ? kind : null;
   document.body.classList.toggle("fitw", zoomMode === "width" || zoomMode === "text");
   document.body.classList.toggle("fitp", zoomMode === "page");
@@ -968,7 +978,7 @@ async function init() {
   jump.onfocus = () => jump.select();
   try { if (localStorage.getItem("dock") === "0") document.body.classList.add("nodock"); } catch {}
   liveInit(); buildSwatches(); setTool("select"); setZoom(zoom); status("loaded");
-  fetch("textbox").then(r => r.json()).then(t => { TEXTBOX = t; }).catch(() => {});
+  loadTextbox();
   initToc().then(() => { $("#tocbtn").classList.toggle("on", document.body.classList.contains("toc-open")); tocCurrent(); });
   $("#wval").value = $("#width").value = width.pen;
   let ticking = false;
