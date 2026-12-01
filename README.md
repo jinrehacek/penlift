@@ -4,6 +4,22 @@ Lift your handwriting out of Samsung Notes: export `.sdocx` files to clean PDFs,
 
 Samsung Notes draws highlighters on top of the page with round ends. This tool draws them under the text, with flat ends and slightly rounded corners. Pen ink is vector output, so it stays sharp at any zoom.
 
+[![Penlift editor showing handwritten notes on dot-grid paper](docs/screenshots/editor-handwritten.png)](docs/screenshots/editor-handwritten.png)
+
+## Samsung Notes comparisons
+
+### Fountain pen at 597% zoom
+
+The same word at the same scale in the Samsung Notes app and a Penlift PDF. Look at the thick downstrokes and thin tips in *metrika*.
+
+[![Fountain pen strokes in the Samsung Notes app and Penlift PDF](docs/screenshots/stroke-comparison.png)](docs/screenshots/stroke-comparison.png)
+
+### Highlighters in exported PDFs
+
+Penlift keeps each imported marker's opacity and puts the color beneath the original PDF text.
+
+[![The same highlighted textbook passage in Samsung Notes and Penlift PDFs](docs/screenshots/highlight-comparison.png)](docs/screenshots/highlight-comparison.png)
+
 ## Library
 
 ```sh
@@ -39,6 +55,8 @@ The first run writes `note.ink.json` (the strokes) and `note.bg.pdf` (the docume
 Requires Python 3, `pikepdf`, `pycairo` and poppler (`pdftocairo`, `pdftotext`).
 
 ## Editor
+
+[![Penlift editor showing a highlighted textbook and its chapter sidebar](docs/screenshots/editor-textbook.png)](docs/screenshots/editor-textbook.png)
 
 | Key | Action |
 |---|---|
