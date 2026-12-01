@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ink library</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#14215c">
+<link rel="apple-touch-icon" href="/icon-192.png">
 <style>
 :root {
   --bg: #f3f3f5; --card: #ffffff; --fg: #1c1c22; --muted: #6b6b76; --line: #dcdce2; --hover: rgba(0,0,0,.05);
@@ -177,6 +180,7 @@ addEventListener("dragenter", (e) => { if ([...e.dataTransfer.types].includes("F
 addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; document.body.classList.remove("dragging"); } });
 addEventListener("dragover", (e) => e.preventDefault());
 addEventListener("drop", (e) => { e.preventDefault(); depth = 0; document.body.classList.remove("dragging"); upload(e.dataTransfer.files); });
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 load();
 </script>
 </body>

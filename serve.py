@@ -263,6 +263,12 @@ def make_handler(lib, password=None):
             p, q = self.route()
             if p == "/icon.svg":
                 return self.send(200, read_file("icon.svg"), "image/svg+xml")
+            if p in ("/icon-192.png", "/icon-512.png", "/icon-maskable.png"):
+                return self.send(200, read_file(p[1:]), "image/png", {"Cache-Control": "max-age=604800"})
+            if p == "/manifest.webmanifest":
+                return self.send(200, read_file("manifest.webmanifest"), "application/manifest+json")
+            if p == "/sw.js":
+                return self.send(200, read_file("sw.js"), "text/javascript", {"Service-Worker-Allowed": "/"})
             if p == "/":
                 if lib.single:
                     return self.send(302, "", extra={"Location": "/n/%s/" % lib.single})
@@ -290,6 +296,18 @@ def make_handler(lib, password=None):
             if rest == "ink":
                 meta = {"name": note.name, "sizes": note.sizes, "library": note.library}
                 return self.json({"meta": meta, "ink": note.ink})
+            if rest == "textbox":
+                # the text column as fractions of the page width: median over pages of the outermost words
+                x0s, x1s = [], []
+                for pw, lines in note.lines():
+                    ws = [w for words in lines for w in words]
+                    if len(ws) >= 20:
+                        x0s.append(min(w[0] for w in ws) / pw)
+                        x1s.append(max(w[2] for w in ws) / pw)
+                if not x0s:
+                    return self.json({"x0": 0, "x1": 1})
+                x0s.sort(); x1s.sort()
+                return self.json({"x0": x0s[len(x0s) // 2], "x1": x1s[len(x1s) // 2]})
             if rest == "chapters":
                 chs = outline.cached(note.bg)
                 pub = outline.public(chs)

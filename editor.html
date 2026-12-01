@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ink editor</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#14215c">
+<link rel="apple-touch-icon" href="/icon-192.png">
 <style>
 :root {
   --bg: #e9e9ec; --bar: #fbfbfc; --fg: #1c1c22; --muted: #6b6b76; --line: #d4d4da;
@@ -17,7 +20,7 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--fg);
   font: 13px/1.3 system-ui, sans-serif; }
-#bar { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 10; display: flex;
+#bar { position: fixed; z-index: 10; display: flex;
   flex-wrap: wrap; justify-content: center; width: max-content; align-items: center; gap: 2px 3px; padding: 5px 6px; max-width: calc(100vw - 20px); overflow-x: auto;
   background: color-mix(in srgb, var(--bar) 88%, transparent); backdrop-filter: blur(12px);
   border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.14), 0 1px 3px rgba(0,0,0,.08);
@@ -76,13 +79,41 @@ body.toc-open #toc { display: flex; }
 #toc .row:hover .ex { visibility: visible; }
 #toc .ex:hover { background: var(--hover); color: var(--fg); }
 #toc .ex svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-#dock { position: fixed; right: 12px; top: 50%; transform: translateY(-50%); z-index: 9; display: flex; flex-direction: column;
+#dock { position: fixed; z-index: 9; display: flex; flex-direction: column;
   align-items: center; gap: 4px; padding: 6px; background: color-mix(in srgb, var(--bar) 92%, transparent);
   backdrop-filter: blur(12px); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 6px 24px rgba(0,0,0,.14); }
 body.nodock #dock { display: none; }
 #favs { display: flex; flex-direction: column; gap: 4px; }
+#dock.horiz { flex-direction: row; }
+#dock.horiz #favs { flex-direction: row; }
+#dock.horiz #favadd, #dock.horiz #dockpin { width: 32px; height: 40px; }
+#dock #dockpin { width: 40px; height: 28px; color: var(--muted); }
+.grip { flex: none; display: grid; place-items: center; width: 18px; height: 30px; color: var(--muted); cursor: grab;
+  border-radius: 6px; touch-action: none; }
+.grip:hover { background: var(--hover); color: var(--fg); }
+.grip svg { width: 14px; height: 14px; fill: currentColor; }
+#dock:not(.horiz) .grip, #bar.vert .grip { width: 30px; height: 18px; }
+#dock:not(.horiz) .grip svg, #bar.vert .grip svg { transform: rotate(90deg); }
+.dragging-panel { opacity: .85; cursor: grabbing; }
+#edgehint { position: fixed; z-index: 8; display: none; background: color-mix(in srgb, var(--accent) 25%, transparent);
+  border: 2px solid var(--accent); border-radius: 12px; pointer-events: none; }
+#edgehint.on { display: block; }
+#bar.vert { flex-direction: column; flex-wrap: nowrap; max-height: calc(100vh - 20px); width: auto; padding: 6px 5px;
+  overflow-x: hidden; overflow-y: auto; }
+#bar.vert .sep { width: auto; height: 1px; margin: 3px 4px; }
+#bar.vert #swatches { flex-direction: column; padding: 2px 0; }
+#bar.vert .wbox { flex-direction: column; padding: 4px 0; gap: 4px; }
+#bar.vert .wbox input[type=range] { writing-mode: vertical-lr; direction: rtl; width: 18px; height: 70px; }
+#bar.vert #zlabel { width: 40px; font-size: 10px; white-space: normal; line-height: 1.1; }
+#bar.vert .pagebox { flex-direction: column; gap: 2px; padding: 2px 0; }
+#bar.vert #export { width: 32px; padding: 0; justify-content: center; }
+#bar.vert #export .lbl { display: none; }
+.fav svg .ol { stroke: var(--fg); opacity: .75; }
+.fav svg .fill { fill: var(--fc); stroke: none; }
+.fav.hl i { height: 8px; left: 8px; right: 8px; border-radius: 3px; opacity: .6; }
+.fav.pen i { height: 2.5px; }
 .fav { position: relative; width: 40px; height: 40px; border-radius: 11px; }
-.fav svg { width: 20px; height: 20px; stroke: var(--fc); margin-bottom: 6px; }
+.fav svg { width: 22px; height: 22px; margin-bottom: 7px; }
 .fav i { position: absolute; left: 10px; right: 10px; bottom: 7px; height: var(--fw, 2px); border-radius: 3px; background: var(--fc); }
 .fav b { position: absolute; top: 2px; right: 4px; font: 600 9px/1 system-ui, sans-serif; color: var(--muted); }
 .fav.on { background: var(--hover); box-shadow: inset 0 0 0 2px var(--accent); }
@@ -117,7 +148,7 @@ body.nodock #dock { display: none; }
 #cp-hex { flex: 1; height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: transparent;
   color: var(--fg); font: 12.5px ui-monospace, monospace; text-transform: lowercase; }
 #cp-hex:focus { outline: none; border-color: var(--accent); }
-#zmenu { position: fixed; z-index: 11; display: none; min-width: 150px; padding: 4px; background: var(--bar);
+#zmenu { position: fixed; z-index: 11; display: none; min-width: 190px; padding: 4px; background: var(--bar);
   border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.18); }
 #zmenu.open { display: block; }
 #zmenu button { display: flex; justify-content: space-between; width: 100%; padding: 6px 10px; border: 0; border-radius: 6px;
@@ -139,6 +170,9 @@ body.nodock #dock { display: none; }
 #pages.pinching { will-change: transform; }
 .page img { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
 .page svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+body.fitw #pages { padding-left: 0 !important; padding-right: 0 !important; }
+body.fitw .page .num { display: none; }
+body.fitw .page, body.fitp .page { margin-bottom: 4px; box-shadow: none; }
 .page .num { position: absolute; left: -40px; top: 0; color: var(--muted); font-size: 12px; width: 36px; text-align: right; }
 .page svg.under { pointer-events: none; }  /* highlights sit under the transparent text image: no blending needed */
 #live { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 5; }
@@ -149,6 +183,7 @@ body.erasing svg { cursor: cell; }
 </head>
 <body>
 <div id="bar">
+  <div class="grip" title="Drag to any edge"><svg viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/></svg></div>
   <a class="ib" id="home" href="/" title="Library" hidden><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-6h4v6"/></svg></a>
   <button class="ib" id="tocbtn" title="Chapters (C)"><svg viewBox="0 0 24 24"><path d="M4 6h16"/><path d="M8 12h12"/><path d="M8 18h12"/><path d="M4 12h.01"/><path d="M4 18h.01"/></svg></button>
   <div class="sep"></div>
@@ -172,11 +207,14 @@ body.erasing svg { cursor: cell; }
   <div class="sep"></div>
   <button class="ib" id="snap" title="Snap straight highlights onto the text lines"><svg viewBox="0 0 24 24"><path d="M6 4v7a6 6 0 0012 0V4"/><path d="M6 8h4"/><path d="M14 8h4"/><path d="M3 21h18"/></svg></button>
   <button class="ib" id="save" title="Save (Ctrl+S)"><svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7"/><path d="M8 20v-6h8v6"/></svg></button>
-  <button class="primary" id="export" title="Export PDF"><svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>Export</button>
+  <button class="primary" id="export" title="Export PDF"><svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg><span class="lbl">Export</span></button>
 </div>
 <div id="zmenu"></div>
+<div id="edgehint"></div>
 <div id="dock" title="Favorite pens (D hides) · keys 1-8 · right-click removes">
+  <div class="grip" title="Drag to any edge"><svg viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/></svg></div>
   <div id="favs"></div>
+  <button class="ib" id="dockpin" title="Attach to the toolbar / detach"><svg viewBox="0 0 24 24"><path d="M4 8h16"/><path d="M4 16h16"/><path d="M9 4l-3 4 3 4"/><path d="M15 12l3 4-3 4"/></svg></button>
   <button class="ib" id="favadd" title="Save the current pen as a favorite"><svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
 </div>
 <div id="cpop">
@@ -449,6 +487,15 @@ function tocCounts() {
     if (b) { b.textContent = n; b.classList.toggle("zero", !n); b.title = n + " strokes"; }
   });
 }
+// previous / next page: snap the page top just under the panels
+function goPage(dir) {
+  const a = anchorAt(innerWidth / 2, OCC.top + 30), i = pages.indexOf(a.pg);
+  const r = a.pg.div.getBoundingClientRect();
+  // if the current page's top is above the view, "previous" first returns to its top
+  const target = dir < 0 && r.top < OCC.top - 4 ? i : Math.max(0, Math.min(pages.length - 1, i + dir));
+  const t = pages[target].div.getBoundingClientRect();
+  scrollBy(0, t.top - OCC.top - 4);
+}
 function goTo(c) {
   const r = pages[c.page].div.getBoundingClientRect();
   scrollBy(0, r.top + (c.y || 0) * r.height - 76);
@@ -634,6 +681,9 @@ function setColor(c) {
 }
 // ---------- favorite pens (saved on the server, shared by all notes) ----------
 let FAVS = [], SETTINGS = {};
+const FAV_ICON = {
+  pen: '<svg viewBox="0 0 24 24"><path class="ol" d="M16.5 3.5l4 4L9 19l-5 1 1-5z"/><path class="fill" d="M4 20l1.3-4.2 2.9 2.9z"/></svg>',
+  highlighter: '<svg viewBox="0 0 24 24"><path class="fill" d="M14 3.5l6.5 6.5-7.5 7.5-6.5-6.5z" opacity=".55"/><path class="ol" d="M14 3.5l6.5 6.5-7.5 7.5-6.5-6.5z"/><path class="fill" d="M6.5 11l6.5 6.5-3 1.5-5-5z"/><path class="ol" d="M6.5 11l6.5 6.5-3 1.5-5-5zM5 14l-2 5 4.5-1.5"/></svg>' };
 const TOOL_ICON = { pen: "M15 5l4 4|M4 20l1-5L16 4l4 4L9 19z", highlighter: "M9 11l6-6 4 4-6 6|M9 11l-3 4 3 3 4-3|M6 15l-3 4h5" };
 async function loadSettings() {
   try { SETTINGS = await (await fetch("/api/settings")).json(); } catch { SETTINGS = {}; }
@@ -641,20 +691,22 @@ async function loadSettings() {
     { tool: "pen", color: "#001176", width: 6.8 }, { tool: "pen", color: "#138416", width: 6.8 },
     { tool: "pen", color: "#d41111", width: 6.8 }, { tool: "highlighter", color: "#fcf519", width: 34 },
     { tool: "highlighter", color: "#ff9e61", width: 36 }];
+  if (SETTINGS.layout) LAYOUT = { ...LAYOUT, ...SETTINGS.layout };
   renderFavs();
+  layoutPanels();
 }
 function saveFavs() {
-  SETTINGS.favorites = FAVS;
+  SETTINGS.favorites = FAVS.map(({ el, ...x }) => x); SETTINGS.layout = LAYOUT;
   fetch("/api/settings", { method: "POST", body: JSON.stringify(SETTINGS) }).catch(() => status("could not save favorites"));
 }
 function renderFavs() {
   const box = $("#favs"); box.replaceChildren();
   FAVS.forEach((f, i) => {
     const b = document.createElement("button");
-    b.className = "ib fav"; b.title = `${f.tool} ${f.color} · width ${f.width}  (key ${i + 1}, right-click removes)`;
+    b.className = "ib fav " + (f.tool === "highlighter" ? "hl" : "pen"); b.title = `${f.tool} ${f.color} · width ${f.width}  (key ${i + 1}, right-click removes)`;
     b.style.setProperty("--fc", f.color);
     b.style.setProperty("--fw", Math.max(2, Math.min(7, f.width / (f.tool === "highlighter" ? 5 : 1.6))) + "px");
-    b.innerHTML = '<svg viewBox="0 0 24 24">' + TOOL_ICON[f.tool].split("|").map(d => `<path d="${d}"/>`).join("") + `</svg><i></i><b>${i + 1}</b>`;
+    b.innerHTML = FAV_ICON[f.tool] + `<i></i><b>${i + 1}</b>`;
     b.onclick = () => useFav(f);
     b.oncontextmenu = (e) => { e.preventDefault(); FAVS.splice(i, 1); renderFavs(); saveFavs(); status("favorite removed"); };
     f.el = b; box.appendChild(b);
@@ -727,9 +779,8 @@ function openColors() {
   if (pop.classList.contains("open")) { pop.classList.remove("open"); return; }
   HSV = rgb2hsv(hex2rgb(color)); cpFill(); cpSync();
   const r = $("#colorbtn").getBoundingClientRect();
-  pop.style.left = Math.max(8, Math.min(innerWidth - 248, r.left + r.width / 2 - 118)) + "px";
-  pop.style.top = (r.bottom + 10) + "px";
   pop.classList.add("open");
+  placePop(pop, r);
 }
 function cpDrag(el, onMove) {
   el.onpointerdown = (e) => {
@@ -777,27 +828,40 @@ function anchorAt(cx, cy) {
 // zoom presets: fit width, fit page, and fixed steps (100% = 900 px wide)
 const STEPS = [25, 33, 50, 67, 75, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400].map(p => p * 9);
 let zoomMode = null;  // "width" | "page" | null: fit modes follow window resizes
-const fitWidth = () => clampZoom(document.documentElement.clientWidth - 48);
+let OCC = { top: 0, bottom: 0, left: 0, right: 0 };
+// fit width: the page runs edge to edge under the floating panels (no side padding, see body.fitw)
+const fitWidth = () => clampZoom(document.documentElement.clientWidth);
+// fit text (experimental): the text column, not the paper, fills the width; margins scroll out of view
+let TEXTBOX = { x0: 0, x1: 1 };
+const fitText = () => clampZoom(document.documentElement.clientWidth * 0.97 / Math.max(0.2, TEXTBOX.x1 - TEXTBOX.x0));
 function fitPage() {
   const a = pages.length ? anchorAt(innerWidth / 2, innerHeight / 2).pg : null;
   const ratio = a ? a.wpt / (META.sizes[a.i][3] - META.sizes[a.i][1]) : 612 / 792;
-  return clampZoom((innerHeight - 76 - 12) * ratio);
+  return clampZoom((innerHeight - OCC.top - OCC.bottom - 4) * ratio);  // the page fills the height under the panels
 }
 function zoomTo(kind) {
-  zoomMode = kind === "width" || kind === "page" ? kind : null;
+  zoomMode = ["width", "page", "text"].includes(kind) ? kind : null;
+  document.body.classList.toggle("fitw", zoomMode === "width" || zoomMode === "text");
+  document.body.classList.toggle("fitp", zoomMode === "page");
   if (kind === "width") setZoom(fitWidth(), innerWidth / 2, 80);
+  else if (kind === "text") {
+    setZoom(fitText(), innerWidth / 2, 80);
+    const r = anchorAt(innerWidth / 2, innerHeight / 2).pg.div.getBoundingClientRect();
+    scrollBy(r.left + (TEXTBOX.x0 + TEXTBOX.x1) / 2 * r.width - document.documentElement.clientWidth / 2, 0);
+  }
+
   else if (kind === "page") {
     const a = anchorAt(innerWidth / 2, innerHeight / 2);
     setZoom(fitPage());
-    const r = a.pg.div.getBoundingClientRect(); scrollBy(r.left + r.width / 2 - innerWidth / 2, r.top - 70);
+    const r = a.pg.div.getBoundingClientRect(); scrollBy(r.left + r.width / 2 - innerWidth / 2, r.top - OCC.top - 2);
   } else setZoom(kind);
 }
 function zoomStep(dir) {
   const levels = [...new Set([...STEPS, fitWidth(), fitPage()].map(Math.round))].sort((a, b) => a - b);
   const next = dir > 0 ? levels.find(l => l > zoom * 1.02) : levels.reverse().find(l => l < zoom / 1.02);
   if (!next) return;
-  zoomMode = Math.abs(next - fitWidth()) < 2 ? "width" : Math.abs(next - fitPage()) < 2 ? "page" : null;
-  if (zoomMode === "page") zoomTo("page"); else setZoom(next);
+  const mode = Math.abs(next - fitWidth()) < 2 ? "width" : Math.abs(next - fitPage()) < 2 ? "page" : null;
+  if (mode) zoomTo(mode); else { zoomMode = null; document.body.classList.remove("fitw", "fitp"); setZoom(next); }
 }
 // a pinch that ends close to a preset lands exactly on it
 function snapZoom(z) {
@@ -806,11 +870,12 @@ function snapZoom(z) {
   return [z, null];
 }
 function zoomLabel() {
-  return zoomMode === "width" ? "Fit width" : zoomMode === "page" ? "Fit page" : Math.round(zoom / 9) + "%";
+  return { width: "Fit width", page: "Fit page", text: "Fit text" }[zoomMode] || Math.round(zoom / 9) + "%";
 }
 function openZoomMenu() {
   const m = $("#zmenu"), r = $("#zlabel").getBoundingClientRect();
-  const items = [["Fit width", "W", () => zoomTo("width")], ["Fit page", "F", () => zoomTo("page")], null,
+  const items = [["Fit width", "W", () => zoomTo("width")], ["Fit page", "F", () => zoomTo("page")],
+    ["Fit text (experimental)", "T", () => zoomTo("text")], null,
     ...[50, 75, 100, 125, 150, 200, 300, 400].map(p => [p + "%", p === 100 ? "" : "", () => zoomTo(p * 9)])];
   m.replaceChildren();
   for (const it of items) {
@@ -820,8 +885,8 @@ function openZoomMenu() {
     b.onclick = () => { m.classList.remove("open"); it[2](); };
     m.appendChild(b);
   }
-  m.style.left = Math.max(8, r.left + r.width / 2 - 75) + "px"; m.style.top = (r.bottom + 8) + "px";
   m.classList.add("open");
+  placePop(m, r);
 }
 function setZoom(z, cx = innerWidth / 2, cy = innerHeight / 2, anchor = null) {
   const a = anchor || (pages.length ? anchorAt(cx, cy) : null);
@@ -854,7 +919,7 @@ function onPinch(e) {
     const p = pinch; pinch = null;
     root.style.transform = ""; root.classList.remove("pinching");
     const [z, mode] = snapZoom(zoom * p.k);
-    zoomMode = mode;
+    zoomMode = mode; document.body.classList.toggle("fitw", mode === "width"); document.body.classList.toggle("fitp", mode === "page");
     setZoom(z, p.a.cx, p.a.cy, p.a);
   }, 150);
 }
@@ -903,6 +968,7 @@ async function init() {
   jump.onfocus = () => jump.select();
   try { if (localStorage.getItem("dock") === "0") document.body.classList.add("nodock"); } catch {}
   liveInit(); buildSwatches(); setTool("select"); setZoom(zoom); status("loaded");
+  fetch("textbox").then(r => r.json()).then(t => { TEXTBOX = t; }).catch(() => {});
   initToc().then(() => { $("#tocbtn").classList.toggle("on", document.body.classList.contains("toc-open")); tocCurrent(); });
   $("#wval").value = $("#width").value = width.pen;
   let ticking = false;
@@ -949,8 +1015,8 @@ $("#snap").onclick = (e) => {
     b.onclick = () => { m.classList.remove("open"); setSnap(val); };
     m.appendChild(b);
   }
-  m.style.left = Math.max(8, r.left + r.width / 2 - 75) + "px"; m.style.top = (r.bottom + 8) + "px";
   m.classList.add("open");
+  placePop(m, r);
 };
 async function setSnap(mode) {
   if (mode === snapMode()) return;
@@ -982,6 +1048,91 @@ $("#favadd").onclick = () => {
   FAVS = [...FAVS, f].slice(-8).map(({ el, ...x }) => x); renderFavs(); saveFavs(); status("favorite saved");
 };
 $("#tocbtn").onclick = toggleToc;
+
+// ---------- dockable panels: toolbar and favorites dock snap to any edge ----------
+const EDGES = ["top", "bottom", "left", "right"];
+let LAYOUT = { bar: "top", dock: "right" };
+const isSide = (e) => e === "left" || e === "right";
+function placePop(pop, r) {  // open beside the anchor, away from the edge the toolbar sits on
+  const w = pop.offsetWidth, h = pop.offsetHeight, e = LAYOUT.bar;
+  let x = r.left + r.width / 2 - w / 2, y = r.bottom + 10;
+  if (e === "bottom") y = r.top - h - 10;
+  if (e === "left") { x = r.right + 10; y = r.top + r.height / 2 - h / 2; }
+  if (e === "right") { x = r.left - w - 10; y = r.top + r.height / 2 - h / 2; }
+  pop.style.left = Math.max(8, Math.min(innerWidth - w - 8, x)) + "px";
+  pop.style.top = Math.max(8, Math.min(innerHeight - h - 8, y)) + "px";
+}
+function place(el, edge, off) {
+  Object.assign(el.style, { left: "", right: "", top: "", bottom: "", transform: "" });
+  el.style[edge] = 10 + off + "px";
+  if (isSide(edge)) { el.style.top = "50%"; el.style.transform = "translateY(-50%)"; }
+  else { el.style.left = "50%"; el.style.transform = "translateX(-50%)"; }
+}
+function layoutPanels() {
+  const bar = $("#bar"), dock = $("#dock");
+  bar.classList.toggle("vert", isSide(LAYOUT.bar));
+  dock.classList.toggle("horiz", !isSide(LAYOUT.dock));
+  const thick = (el, e) => isSide(e) ? el.offsetWidth : el.offsetHeight;
+  const showDock = !document.body.classList.contains("nodock");
+  const stacked = LAYOUT.dock === LAYOUT.bar;
+  place(bar, LAYOUT.bar, 0);
+  place(dock, LAYOUT.dock, stacked ? thick(bar, LAYOUT.bar) + 8 : 0);
+  // keep pages, chapters sidebar and toast clear of the panels
+  const occ = OCC = { top: 0, bottom: 0, left: 0, right: 0 };
+  occ[LAYOUT.bar] += thick(bar, LAYOUT.bar) + 10;
+  if (showDock) occ[LAYOUT.dock] += thick(dock, LAYOUT.dock) + (stacked ? 8 : 10);
+  const root = $("#pages");
+  root.style.paddingTop = 16 + occ.top + "px";
+  root.style.paddingLeft = 24 + occ.left + "px"; root.style.paddingRight = 24 + occ.right + "px";
+  const toc = $("#toc");
+  toc.style.left = 10 + occ.left + "px"; toc.style.top = 10 + occ.top + "px"; toc.style.bottom = 10 + occ.bottom + "px";
+  $("#status").style.bottom = 14 + occ.bottom + "px"; $("#status").style.right = 14 + occ.right + "px";
+  if (zoomMode && pages.length) zoomTo(zoomMode);  // fit modes follow the free space
+}
+function saveLayout() {
+  SETTINGS.layout = LAYOUT;
+  SETTINGS.favorites = FAVS.map(({ el, ...x }) => x);
+  fetch("/api/settings", { method: "POST", body: JSON.stringify(SETTINGS) }).catch(() => {});
+}
+function nearestEdge(x, y) {
+  const d = { top: y, bottom: innerHeight - y, left: x, right: innerWidth - x };
+  return EDGES.reduce((a, b) => d[a] <= d[b] ? a : b);
+}
+function showHint(edge) {
+  const h = $("#edgehint"), t = 64;
+  Object.assign(h.style, { left: "8px", top: "8px", width: innerWidth - 16 + "px", height: innerHeight - 16 + "px" });
+  if (edge === "top") h.style.height = t + "px";
+  if (edge === "bottom") { h.style.top = innerHeight - 8 - t + "px"; h.style.height = t + "px"; }
+  if (edge === "left") h.style.width = t + "px";
+  if (edge === "right") { h.style.left = innerWidth - 8 - t + "px"; h.style.width = t + "px"; }
+  h.classList.add("on");
+}
+function makeDraggable(panel, key) {
+  const grip = panel.querySelector(".grip");
+  grip.onpointerdown = (e) => {
+    e.preventDefault(); grip.setPointerCapture(e.pointerId);
+    const r = panel.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+    panel.classList.add("dragging-panel");
+    let edge = LAYOUT[key];
+    grip.onpointermove = (ev) => {
+      Object.assign(panel.style, { left: ev.clientX - dx + "px", top: ev.clientY - dy + "px", right: "", bottom: "", transform: "none" });
+      edge = nearestEdge(ev.clientX, ev.clientY); showHint(edge);
+    };
+    grip.onpointerup = () => {
+      grip.onpointermove = grip.onpointerup = null;
+      panel.classList.remove("dragging-panel"); $("#edgehint").classList.remove("on");
+      LAYOUT[key] = edge; layoutPanels(); saveLayout();
+    };
+  };
+}
+makeDraggable($("#bar"), "bar");
+makeDraggable($("#dock"), "dock");
+$("#dockpin").onclick = () => {
+  LAYOUT.dock = LAYOUT.dock === LAYOUT.bar ? (LAYOUT.bar === "right" ? "left" : "right") : LAYOUT.bar;
+  layoutPanels(); saveLayout();
+};
+addEventListener("resize", () => layoutPanels());
+
 addEventListener("wheel", e => { if (e.ctrlKey) onPinch(e); },
                  { passive: false });
 addEventListener("keydown", e => {
@@ -994,6 +1145,7 @@ addEventListener("keydown", e => {
   else if (!mod && k === "-") zoomStep(-1);
   else if (!mod && k === "w") zoomTo("width");
   else if (!mod && k === "f") zoomTo("page");
+  else if (!mod && k === "t") zoomTo("text");
   else if (!mod && /^[1-8]$/.test(k) && FAVS[+k - 1]) useFav(FAVS[+k - 1]);
   else if (mod && k === "z") { e.preventDefault(); e.shiftKey ? swap(redoStack, undoStack) : swap(undoStack, redoStack); }
   else if (mod && k === "y") { e.preventDefault(); swap(redoStack, undoStack); }
@@ -1001,19 +1153,24 @@ addEventListener("keydown", e => {
   else if (mod && k === "a" && sel.page >= 0) { e.preventDefault(); select(sel.page, INK.pages[sel.page].strokes.map(s => s.id)); }
   else if (k === "delete" || k === "backspace") deleteSelection();
   else if (k === "escape") { select(-1, []); $("#cpop").classList.remove("open"); }
-  else if (k.startsWith("arrow")) {
+  else if (k.startsWith("arrow") && sel.ids.size) {  // with a selection: nudge it
     e.preventDefault();
     const st = e.shiftKey ? 10 : 1;
     moveSelection(k === "arrowleft" ? -st : k === "arrowright" ? st : 0, k === "arrowup" ? -st : k === "arrowdown" ? st : 0);
+  }
+  else if (k === "arrowleft" || k === "arrowright" || k === "pageup" || k === "pagedown") {  // otherwise: page turn
+    e.preventDefault();
+    goPage(k === "arrowleft" || k === "pageup" ? -1 : 1);
   }
   else if (!mod && k === "v") setTool("select");
   else if (!mod && k === "p") setTool("pen");
   else if (!mod && k === "h") setTool("highlighter");
   else if (!mod && k === "e") setTool("eraser");
   else if (!mod && k === "c") toggleToc();
-  else if (!mod && k === "d") { const off = document.body.classList.toggle("nodock"); try { localStorage.setItem("dock", off ? "0" : "1"); } catch {} }
+  else if (!mod && k === "d") { const off = document.body.classList.toggle("nodock"); try { localStorage.setItem("dock", off ? "0" : "1"); } catch {} layoutPanels(); }
 });
 addEventListener("beforeunload", e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 init();
 </script>
 </body>

@@ -4,7 +4,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 python3-cairo python3-pikepdf poppler-utils \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY *.py *.html icon.svg sdocx-ink ./
+COPY *.py *.html *.png icon.svg manifest.webmanifest sw.js sdocx-ink ./
 ENV SDOCX_INK_DATA=/data PYTHONUNBUFFERED=1
 VOLUME /data
 EXPOSE 8765

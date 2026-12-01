@@ -12,6 +12,8 @@ sdocx-ink serve                          # http://127.0.0.1:8765, notes kept in 
 
 Drop `.sdocx` exports (or any PDF) onto the page to add them. Each note opens in the editor; the card menu exports, renames or deletes it. Deleted notes move to `trash/` in the library folder.
 
+It is a PWA: on `localhost` or over HTTPS, Chrome and Edge offer "Install app", which opens it in its own window.
+
 ### Self-hosting with Docker
 
 ```sh
@@ -50,7 +52,9 @@ Requires Python 3, `pikepdf`, `pycairo` and poppler (`pdftocairo`, `pdftotext`).
 | C | chapters sidebar: click to jump, hover a row to export that chapter |
 | 1-8, D | favorite pens in the right-hand dock: use one; D hides the dock; + saves the current pen, right-click removes |
 | color dot | color panel: pen and highlighter presets, colors used in the note, custom picker with hex input |
-| W, F, +/-, Ctrl+0 | fit width, fit page, zoom steps, fit width (pinch near a preset snaps to it) |
+| W, F, T, +/-, Ctrl+0 | fit width (edge to edge), fit page, fit text (experimental), zoom steps (pinch near a preset snaps to it) |
+| ←/→, PgUp/PgDn | previous / next page (with a selection, arrows nudge it) |
+| ⠿ grip | drag the toolbar or the favorites dock to any edge; same edge = stacked (the ⇄ button toggles) |
 | Ctrl+S | save `note.ink.json` (the first save keeps `note.ink.json.orig`) |
 
 The magnet button sets text snap. **Straight lines** snaps highlights that cover a single text line, including ones you draw afterwards. **Smart** (experimental) also turns scribbles into textbook-style highlights: a band per line over a paragraph, one box around a display formula. **Off** restores every highlight as drawn. The setting is saved with the note; favorite pens are saved for all notes.
