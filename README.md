@@ -52,7 +52,7 @@ penlift export note.sdocx --pages 56-63
 
 The first run writes `note.ink.json` (the strokes) and `note.bg.pdf` (the document) next to the `.sdocx`. Later runs reuse `note.ink.json`, so edits carry into every export. Delete it to start over from the `.sdocx`.
 
-Requires Python 3, `pikepdf`, `pycairo` and poppler (`pdftocairo`, `pdftotext`).
+Requires Python 3, `pikepdf`, `pycairo`, NumPy, Pillow and poppler (`pdftocairo`, `pdftotext`).
 
 ## Editor
 
@@ -105,9 +105,9 @@ These were reverse-engineered from four notes, with help from the notes of prior
 
 Fountain-pen width follows Samsung's own rules in [src/fountain.py](src/fountain.py). Pressure, pen tilt and stroke direction set each point's width, with a floor of a third of the pen size and smoothing over time. Against a 597% screenshot from the tablet, the black ink area matches within 3%. Strokes drawn in the editor use `width × 0.45 × (0.5 + 0.5 × pressure)`.
 
-Not supported yet: images, including handwriting converted to typeset formulas (stored in Samsung's `.spi` image codec), text boxes and shapes.
+Penlift decodes rectangular images stored in Samsung’s independent RGBA `.spi` format, including handwriting converted to typeset formulas. Images become part of the background PDF, so they appear in the editor and exports with their saved placement and transparency. Cropped, rotated and grouped images, other SPI frame formats, text boxes and shapes remain unsupported. Notes imported before image support keep their existing background until you import a fresh copy.
 
-Prior work: [twangodev/sdocx](https://github.com/twangodev/sdocx) (GPL) and [bxff/samsung-notes-format](https://github.com/bxff/samsung-notes-format). `fountain.py` is a Python port of the fountain-pen width rules from twangodev/sdocx; the page header and template rules also follow its notes. No other code is taken from either.
+Prior work: [twangodev/sdocx](https://github.com/twangodev/sdocx) (GPL) and [bxff/samsung-notes-format](https://github.com/bxff/samsung-notes-format). `fountain.py` is a Python port of the fountain-pen width rules from twangodev/sdocx; the page header and template rules also follow its notes. Penlift’s SPI decoder follows the [published Maetel bitstream findings](https://github.com/twangodev/sdocx/blob/fc4464ed0dd03cf53a02d4ffddd9f8b18547cca7/docs/reverse-engineering/spi-codec-validation.md) and uses the documented coding tables.
 
 ## License
 
