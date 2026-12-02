@@ -26,6 +26,7 @@ import uuid
 import pikepdf
 
 import fountain
+import note_images
 import sdocx
 
 PAGE_W = 1440.0
@@ -142,7 +143,8 @@ def _write_background(note, bg):
             else:
                 pdf.pages.insert(pos, _paper_page(pdf, pg, pt))
                 pos += 1
-    if note.pdf_name and all(pg.pdf for pg in note.pages) and used == list(range(len(used))):
+    images_added = note_images.add_images(note, pdf)
+    if not images_added and note.pdf_name and all(pg.pdf for pg in note.pages) and used == list(range(len(used))):
         with open(bg, "wb") as f:  # nothing inserted: keep the PDF byte for byte
             f.write(note.files[note.pdf_name])
     else:
