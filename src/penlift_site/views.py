@@ -4,15 +4,14 @@ import functools
 import json
 import os
 import urllib.parse
-import zipfile
 
-from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
+from django.http import FileResponse, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 
-import outline
 import snap as snapmod
-from library import DPIS, MAX_UPLOAD, BadUpload
+from library import MAX_UPLOAD, BadUpload
+from worker import DPIS, MESSAGES, WorkerError
 
 WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "web")
 
@@ -48,6 +47,11 @@ def body_json(request, default=None):
     return json.loads(request.body)
 
 
+def worker_error(exc):
+    status = 400 if exc.status in (400, 413, 422) else 503
+    return json_response({"error": MESSAGES[exc.status if status == 400 else 503]}, status)
+
+
 def post_api(view):
     """POST only; bad input becomes a 400 with the reason, oversized bodies a 413."""
 
@@ -61,8 +65,8 @@ def post_api(view):
             return view(request, *args, **kwargs)
         except BadUpload:
             return json_response({"error": BadUpload.message}, 400)
-        except zipfile.BadZipFile:
-            return json_response({"error": "not a Samsung Notes file"}, 400)
+        except WorkerError as exc:
+            return worker_error(exc)
         except (ValueError, KeyError, TypeError, IndexError):
             return json_response({"error": "bad request"}, 400)
 
@@ -74,10 +78,13 @@ def with_note(view):
 
     @functools.wraps(view)
     def wrapped(request, nid, *args, **kwargs):
-        note = library(request).get(nid, request.user.pk)
-        if note is None:
-            return not_found(error="no such note")
-        return view(request, note, *args, **kwargs)
+        try:
+            note = library(request).get(nid, request.user.pk)
+            if note is None:
+                return not_found(error="no such note")
+            return view(request, note, *args, **kwargs)
+        except WorkerError as exc:
+            return worker_error(exc)
 
     return wrapped
 
@@ -242,11 +249,7 @@ def textbox(request, note):
 @require_GET
 @with_note
 def chapters(request, note):
-    chs = outline.cached(note.bg)
-    pub = outline.public(chs)
-    for c in pub:
-        c["path"] = outline.path(chs[c["index"]])
-    return json_response(pub)
+    return json_response(note.chapters)
 
 
 @require_GET
@@ -259,8 +262,9 @@ def page_image(request, note, page):
         dpi = -1
     if not (0 <= page < len(note.sizes) and dpi in DPIS):
         return not_found()
-    with open(note.page_png(page, dpi), "rb") as f:
-        return send(f.read(), "image/png")
+    response = FileResponse(open(note.page_png(page, dpi), "rb"), content_type="image/png")  # noqa: SIM115
+    del response["Content-Disposition"]
+    return response
 
 
 @require_GET
@@ -271,9 +275,10 @@ def export_file(request, note, name):
     # only files directly inside the export folder: no ../, no subfolders, no symlinks out
     if not path.startswith(base + os.sep) or os.path.dirname(path) != base or not os.path.isfile(path):
         return not_found()
-    with open(path, "rb") as f:
-        cd = "attachment; filename*=UTF-8''" + urllib.parse.quote(name)
-        return send(f.read(), "application/pdf", {"Content-Disposition": cd})
+    cd = "attachment; filename*=UTF-8''" + urllib.parse.quote(name)
+    response = FileResponse(open(path, "rb"), content_type="application/pdf")  # noqa: SIM115
+    response["Content-Disposition"] = cd
+    return response
 
 
 @post_api
@@ -281,7 +286,7 @@ def export_file(request, note, name):
 def snap(request, note, mode):
     ink = body_json(request)  # the editor's current (possibly unsaved) state
     if mode == "snap":
-        ink, done, total = snapmod.snap(ink, note.bg, request.GET.get("mode", "lines"))
+        ink, done, total = snapmod.snap_lines(ink, note.lines(), request.GET.get("mode", "lines"))
         msg = "snapped %d of %d highlights" % (done, total)
     else:
         ink = snapmod.unsnap(ink)

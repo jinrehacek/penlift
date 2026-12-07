@@ -3,7 +3,7 @@
 Library layout (DIR, default ~/.local/share/penlift):
   notes/<id>/meta.json     {"id", "name", "created", "source"}
   notes/<id>/source.sdocx  (or source.pdf) as uploaded
-  notes/<id>/note.ink.json, note.bg.pdf, thumb.png, exports/
+  notes/<id>/note.ink.json, note.bg.pdf, thumb.png
   trash/<id>/              deleted notes are moved here, never removed
   settings.json            legacy editor settings, imported at startup
 """
@@ -14,11 +14,11 @@ import math
 import os
 import re
 import shutil
-import subprocess
-import tempfile
 import threading
 import time
 import uuid
+from functools import cached_property
+from pathlib import Path
 
 import pikepdf
 from django.db import DataError, transaction
@@ -29,8 +29,9 @@ import render
 import snap as snapmod
 from notes.models import Note as NoteRecord
 from notes.models import UserSettings
+from worker import Worker, cache_root, read_result
+from worker_task import page_png
 
-DPIS = (144, 216, 300, 432, 600, 864)  # resolution tiers the editor may ask for
 MAX_UPLOAD = 300 * 1024 * 1024
 
 
@@ -41,52 +42,61 @@ class BadUpload(ValueError):
 class Note:
     """One ink file plus its background PDF; caches page images and text lines."""
 
-    def __init__(self, nid, path, name, export_dir, library):
-        self.id, self.path, self.name, self.library = nid, path, name, library
-        self.export_dir = export_dir
+    def __init__(self, nid, path, name, worker=None):
+        self.id, self.path, self.name, self.worker = nid, path, name, worker
+        self.library = worker is not None
         self.ink = inkmod.load(path)
-        self.bg = inkmod.background_path(path, self.ink)
-        pdf = pikepdf.open(self.bg)
-        self.sizes = [[float(v) for v in p.mediabox] for p in pdf.pages]
+        self.bg = (
+            os.path.join(os.path.dirname(path), "note.bg.pdf") if worker else inkmod.background_path(path, self.ink)
+        )
         st = os.stat(self.bg)  # a rebuilt background gets a fresh cache, not old page images
-        key = hashlib.sha1(
-            f"{os.path.abspath(self.bg)}|{st.st_mtime_ns}|{st.st_size}".encode(), usedforsecurity=False
-        ).hexdigest()[:12]
-        self.cache = os.path.join(tempfile.gettempdir(), "penlift-" + key)
-        os.makedirs(self.cache, exist_ok=True)
-        self._lines = None
+        key = hashlib.sha256(f"{os.path.abspath(self.bg)}|{st.st_mtime_ns}|{st.st_size}".encode()).hexdigest()
+        cache = worker.cache if worker else cache_root()
+        self.cache = cache / "notes" / key
+        self.cache.mkdir(parents=True, exist_ok=True)
+        self.export_dir = self.cache / "exports" if worker else Path(path).resolve().parent
         self.locks = {}
         self.guard = threading.Lock()
 
+    @cached_property
+    def sizes(self):
+        if self.worker:
+            return self.worker.result("sizes", self.id)
+        with pikepdf.open(self.bg) as pdf:
+            return [[float(v) for v in p.mediabox] for p in pdf.pages]
+
+    @cached_property
+    def chapters(self):
+        if self.worker:
+            return self.worker.result("chapters", self.id)
+        return outline.public_with_paths(outline.cached(self.bg))
+
     def lines(self):
-        if self._lines is None:
-            self._lines = snapmod.text_lines(self.bg)
         return self._lines
 
+    @cached_property
+    def _lines(self):
+        if not self.worker:
+            return snapmod.text_lines(self.bg)
+        path = self.cache / "text-lines.json"
+        if not path.exists():
+            with self.worker.task("lines", self.id) as output:
+                (output / "result.json").replace(path)
+        with path.open() as f:
+            return json.load(f)
+
     def page_png(self, i, dpi):
-        out = os.path.join(self.cache, "t%d-%d.png" % (i, dpi))  # transparent background
-        if not os.path.exists(out):
+        out = self.cache / ("t%d-%d.png" % (i, dpi))  # transparent background
+        if not out.exists():
             with self.guard:
                 lock = self.locks.setdefault(out, threading.Lock())
             with lock:  # one render per image; different pages render in parallel
-                if not os.path.exists(out):
-                    subprocess.run(
-                        [
-                            "pdftocairo",
-                            "-png",
-                            "-transp",
-                            "-r",
-                            str(dpi),
-                            "-singlefile",
-                            "-f",
-                            str(i + 1),
-                            "-l",
-                            str(i + 1),
-                            self.bg,
-                            out[:-4],
-                        ],
-                        check=True,
-                    )
+                if not out.exists():
+                    if self.worker:
+                        with self.worker.task("page", self.id, page=i, dpi=dpi) as output:
+                            (output / "page.png").replace(out)
+                    else:
+                        page_png(self.bg, out.with_suffix(""), i, dpi)
         return out
 
     def save(self, ink):
@@ -97,17 +107,24 @@ class Note:
         inkmod.save(ink, self.path)
 
     def export(self, chapter_index=None, marker_hides_paper=True):
-        os.makedirs(self.export_dir, exist_ok=True)
-        base = os.path.join(self.export_dir, safe_name(self.name))
+        self.export_dir.mkdir(parents=True, exist_ok=True)
+        if self.worker:
+            chapter = int(chapter_index) if chapter_index is not None else None
+            with self.worker.task("export", self.id, chapter=chapter, marker=bool(marker_hides_paper)) as output:
+                out = self._export_path(read_result(output))
+                (output / "export.pdf").replace(out)
+            return out
         if chapter_index is None:
-            out = base + ".pdf"
+            out = self._export_path([])
             render.main(self.path, out, marker_hides_paper=marker_hides_paper)
         else:
             ch = outline.cached(self.bg)[int(chapter_index)]
-            parts = outline.path(ch).split(" / ")[-2:]
-            out = base + " - " + " - ".join(safe_name(p) for p in parts) + ".pdf"
+            out = self._export_path(outline.path(ch).split(" / ")[-2:])
             render.main(self.path, out, list(range(ch["page"], ch["end"])), ch, marker_hides_paper)
         return out
+
+    def _export_path(self, parts):
+        return str(self.export_dir / (" - ".join(safe_name(p) for p in [self.name, *parts]) + ".pdf"))
 
 
 def safe_name(s):
@@ -121,6 +138,7 @@ class Library:
         self.single = single  # id of the only note in `edit` mode
         self.notes = {}
         self.lock = threading.Lock()
+        self.worker = Worker(data) if data else None
         if data:
             os.makedirs(os.path.join(data, "notes"), exist_ok=True)
 
@@ -155,9 +173,7 @@ class Library:
             if not os.path.isfile(os.path.join(d, "note.ink.json")):
                 return None
             if nid not in self.notes:
-                self.notes[nid] = Note(
-                    nid, os.path.join(d, "note.ink.json"), record.name, os.path.join(d, "exports"), True
-                )
+                self.notes[nid] = Note(nid, os.path.join(d, "note.ink.json"), record.name, self.worker)
             note = self.notes[nid]
             note.name = record.name
             return note
@@ -165,7 +181,7 @@ class Library:
     def add_single(self, path):
         nid = "local"
         name = os.path.basename(inkmod.stem(path))
-        self.notes[nid] = Note(nid, path, name, os.path.dirname(os.path.abspath(path)), False)
+        self.notes[nid] = Note(nid, path, name)
         self.single = nid
         return nid
 
@@ -226,6 +242,8 @@ class Library:
         os.replace(path + ".tmp", path)
 
     def upload(self, filename, data, owner_id):
+        if self.worker is None:
+            raise RuntimeError("single-note mode has no library folder")
         ext = os.path.splitext(filename)[1].lower()
         if ext not in (".sdocx", ".pdf"):
             raise BadUpload(BadUpload.message)
@@ -236,16 +254,10 @@ class Library:
             src = os.path.join(d, "source" + ext)
             with open(src, "wb") as f:
                 f.write(data)
-            base = os.path.join(d, "note")
-            path = inkmod.extract(src, base + ".ink.json") if ext == ".sdocx" else inkmod.from_pdf(src, base)
-            ink = inkmod.load(path)
-            info = {"pages": len(ink["pages"]), "strokes": sum(len(p["strokes"]) for p in ink["pages"])}
-            first = os.path.join(d, "thumb.pdf")  # page 1 with its ink: handwritten notes have a blank background
-            render.main(path, first, [0])
-            subprocess.run(
-                ["pdftocairo", "-png", "-singlefile", "-scale-to", "360", first, os.path.join(d, "thumb")], check=True
-            )
-            os.remove(first)
+            with self.worker.task("import", nid, ext=ext) as output:
+                info = read_result(output)
+                for artifact in ("note.ink.json", "note.bg.pdf", "thumb.png"):
+                    shutil.copyfile(output / artifact, os.path.join(d, artifact))
             name = os.path.splitext(os.path.basename(filename))[0]
             name = re.sub(r"_\d{6}_\d{6}( \(\d+\))?$", "", name)  # Samsung's export timestamp, browser " (1)"
             record = NoteRecord(

@@ -17,14 +17,17 @@ FROM docker.io/library/debian:trixie-slim
 # poppler: page images and text positions; libcairo2: PDF rendering
 RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 libcairo2 poppler-utils \
- && rm -rf /var/lib/apt/lists/*
+ && rm -rf /var/lib/apt/lists/* \
+ && groupadd -g 10001 penlift-worker \
+ && useradd --no-log-init -u 10001 -g 10001 penlift-worker \
+ && install -d -m 0700 -o 10001 -g 10001 /cache /cache/jobs \
+ && touch /cache/jobs/.keep
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv
 COPY penlift ./
 COPY src/ ./src/
 COPY web/ ./web/
 ENV PATH=/app/.venv/bin:$PATH PENLIFT_DATA=/data PYTHONUNBUFFERED=1
-VOLUME /data
 EXPOSE 8765
 # python as PID 1 ignores SIGTERM; SIGINT stops the server at once
 STOPSIGNAL SIGINT

@@ -48,6 +48,27 @@ Notes live in `./data`. Set `PENLIFT_PASSWORD` in `compose.yaml`: the server the
 
 The server is Django under waitress. It keeps `penlift.sqlite3` and `secret_key` next to the notes and updates the database schema itself at startup.
 
+Compose runs the web app and worker from the same image. The worker runs as UID 10001, mounts only `./data/notes` read-only, and listens on an internal network shared with the web app. Only the web app publishes a port. Both services mount the `cache` volume. Existing note folders and files must be readable by the worker.
+
+`penlift serve` and a single `docker run` start worker subprocesses locally by default. Give `docker run` a volume at `/data` to keep notes across container replacements. To run a separate worker, start `penlift worker --data DIR` and point the web app at it with `PENLIFT_WORKER_URL`. Both processes need access to the same notes and cache.
+
+| Variable | Effect |
+|---|---|
+| `PENLIFT_WORKER_URL` | Internal worker URL, `http://worker:8766` in Compose. Unset for local subprocesses. |
+| `PENLIFT_WORKER_TOKEN` | Optional shared secret. Set the same value on both services. Compose reads it from the shell environment or `.env`. |
+| `PENLIFT_CACHE` | Cache directory. Defaults to `penlift-cache-<uid>` under the system temp directory. |
+| `PENLIFT_WORKER_MEMORY_BYTES` | Address space per task, 2 GiB by default. |
+| `PENLIFT_WORKER_CPU_SECONDS` | CPU time per process, 60 seconds by default. |
+| `PENLIFT_WORKER_WALL_SECONDS` | Elapsed time per task, 120 seconds by default. Set it on both services when using HTTP. |
+| `PENLIFT_WORKER_FILE_BYTES` | Maximum size of each file the task writes, 1 GiB by default. |
+| `PENLIFT_WORKER_JSON_BYTES` | Maximum size of each JSON output, 32 MiB by default. Set it on both services when using HTTP. |
+| `PENLIFT_SDOCX_MAX_BYTES` | Maximum total uncompressed archive size, 1 GiB by default. |
+| `PENLIFT_SDOCX_MAX_ENTRIES` | Maximum archive entry count, 10,000 by default. |
+
+Set processing limits on the worker when running it as a separate service. Upload requests are capped at 300 MiB. On supported Linux hosts, Landlock confines each subprocess to its note, runtime files, and its own output directory. If the kernel or container profile blocks Landlock, Penlift logs a warning and still applies the time and resource limits.
+
+Exports now live in the cache and keep the same download URLs. Regenerate an export to download it again after upgrading from a version that wrote into the note folder. `penlift edit` still writes exports next to the edited file.
+
 ## Command line
 
 ```sh

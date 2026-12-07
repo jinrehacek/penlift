@@ -1,10 +1,46 @@
 services:
   penlift:
+    image: penlift:local
     build: .
     ports:
       - "8765:8765"
     volumes:
       - ./data:/data
+      - cache:/cache
     environment:
       PENLIFT_PASSWORD: "change-me"
+      PENLIFT_CACHE: /cache
+      PENLIFT_WORKER_URL: http://worker:8766
+      PENLIFT_WORKER_TOKEN: "${PENLIFT_WORKER_TOKEN:-}"
+    depends_on:
+      - worker
+    networks:
+      - default
+      - processing
     restart: unless-stopped
+  worker:
+    image: penlift:local
+    pull_policy: never
+    command: ["./penlift", "worker", "--host", "0.0.0.0"]
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 3g
+    pids_limit: 64
+    volumes:
+      - ./data/notes:/data/notes:ro
+      - cache:/cache
+    environment:
+      PENLIFT_CACHE: /cache
+      PENLIFT_WORKER_TOKEN: "${PENLIFT_WORKER_TOKEN:-}"
+    networks:
+      - processing
+    restart: unless-stopped
+networks:
+  processing:
+    internal: true
+volumes:
+  cache:

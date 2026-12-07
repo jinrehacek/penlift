@@ -161,13 +161,13 @@ def layer(w, h, draw):
     return pikepdf.open(io.BytesIO(buf.getvalue()))  # caller keeps the Pdf alive
 
 
-def main(src, out, pages=None, chapter=None, marker_hides_paper=True):
+def main(src, out, pages=None, chapter=None, marker_hides_paper=True, *, background=None):
     """Render the whole document, or only `pages` (0-based, sorted) with `chapter`'s sub-bookmarks.
     marker_hides_paper: on paper pages, highlights cover the dot/line template (False: Samsung's
     look, where the template shows through the marker)."""
     path = inkmod.extract(src) if src.endswith(".sdocx") else src
     ink = inkmod.load(path)
-    pdf = pikepdf.open(inkmod.background_path(path, ink))
+    pdf = pikepdf.open(background or inkmod.background_path(path, ink))
     page_w = ink["page_w"]
     keep = set(pages) if pages is not None else None
     for i, page in enumerate(ink["pages"]):
