@@ -211,6 +211,7 @@ body.erasing svg { cursor: cell; }
   <div class="sep"></div>
   <button class="ib" id="snap" title="Snap straight highlights onto the text lines"><svg viewBox="0 0 24 24"><path d="M6 4v7a6 6 0 0012 0V4"/><path d="M6 8h4"/><path d="M14 8h4"/><path d="M3 21h18"/></svg></button>
   <button class="ib" id="save" title="Save (Ctrl+S)"><svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7"/><path d="M8 20v-6h8v6"/></svg></button>
+  <button class="ib" id="setbtn" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg></button>
   <button class="primary" id="export" title="Export PDF"><svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg><span class="lbl">Export</span></button>
 </div>
 <div id="zmenu"></div>
@@ -788,6 +789,7 @@ async function loadSettings() {
   renderFavs();
   layoutPanels();
   document.body.classList.add("laid");
+  pages.forEach(applyMarkerLook);
 }
 function saveFavs() {
   SETTINGS.favorites = FAVS.map(({ el, ...x }) => x); SETTINGS.layout = LAYOUT;
@@ -1058,12 +1060,24 @@ async function init() {
     div.className = "page"; div.style.aspectRatio = `${b[2] - b[0]} / ${b[3] - b[1]}`; div.id = "p" + (i + 1);
     if (INK.pages[i] && INK.pages[i].paper) div.style.background = INK.pages[i].paper;  // paper notes: under the highlights
     const num = document.createElement("div"); num.className = "num"; num.textContent = i + 1; div.appendChild(num);
+    const paper = INK.pages[i] && INK.pages[i].paper;
     const under = el("svg", { viewBox: `0 0 ${PW} ${h}`, class: "under" }); div.appendChild(under);
     const img = document.createElement("img"); img.alt = ""; div.appendChild(img);
     const svg = el("svg", { viewBox: `0 0 ${PW} ${h}` });
-    const gHl = el("g", {}, under), gPen = el("g", {}, svg), gUi = el("g", {}, svg);
+    let hlParent = under, wrap = null;
+    if (paper) {  // see applyMarkerLook: the mask is the highlights themselves, made solid white
+      const defs = el("defs", {}, under);
+      const f = el("filter", { id: "solid" + i, x: 0, y: 0, width: 1, height: 1 }, defs);
+      el("feColorMatrix", { type: "matrix", values: "0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 8 0" }, f);
+      const m = el("mask", { id: "hlm" + i, maskUnits: "userSpaceOnUse", x: 0, y: 0, width: PW, height: h }, defs);
+      el("use", { href: "#hl" + i, filter: `url(#solid${i})` }, m);
+      hlParent = wrap = el("g", { style: "isolation:isolate" }, under);
+      el("rect", { width: PW, height: h, fill: paper }, wrap);
+    }
+    const gHl = el("g", { id: "hl" + i }, hlParent), gPen = el("g", {}, svg), gUi = el("g", {}, svg);
     div.appendChild(svg); root.appendChild(div); io.observe(div);
-    pages.push({ div, svg, gHl, gPen, gUi, h, i, dpi: 0, wpt: b[2] - b[0], near: false });
+    pages.push({ div, svg, gHl, gPen, gUi, h, i, dpi: 0, wpt: b[2] - b[0], near: false, under, img, wrap });
+    applyMarkerLook(pages[i]);
     svg.addEventListener("pointerdown", e => onDown(i, e));
     svg.addEventListener("pointermove", e => onMove(i, e));
     if (RAW) svg.addEventListener("pointerrawupdate", e => { if (drag && drag.kind === "draw") onMove(i, e); });
@@ -1160,6 +1174,36 @@ $("#favadd").onclick = () => {
   FAVS = [...FAVS, f].slice(-8).map(({ el, ...x }) => x); renderFavs(); saveFavs(); status("favorite saved");
 };
 $("#tocbtn").onclick = toggleToc;
+
+// ---------- settings ----------
+// Paper pages: the dot/line template lives in the page image. Samsung draws it over the marker;
+// with markerHidesPaper the highlights move above the image on their own paper, cut to the
+// marker's shape, so the marker covers the dots.
+const markerHidesPaper = () => SETTINGS.markerHidesPaper !== false;
+function applyMarkerLook(pg) {
+  if (!pg.wrap) return;
+  const hide = markerHidesPaper();
+  pg.div.insertBefore(pg.under, hide ? pg.img.nextSibling : pg.img);
+  if (hide) pg.wrap.setAttribute("mask", `url(#hlm${pg.i})`); else pg.wrap.removeAttribute("mask");
+}
+$("#setbtn").onclick = (e) => {
+  e.stopPropagation();
+  const m = $("#zmenu"), r = $("#setbtn").getBoundingClientRect();
+  m.replaceChildren();
+  const b = document.createElement("button");
+  b.innerHTML = `<span>${markerHidesPaper() ? "✓ " : ""}Marker hides paper dots</span><kbd>also in export</kbd>`;
+  b.title = "Off: Samsung's look, the paper's dots or lines show through highlights";
+  b.onclick = () => {
+    m.classList.remove("open");
+    SETTINGS.markerHidesPaper = !markerHidesPaper();
+    pages.forEach(applyMarkerLook);
+    fetch("/api/settings", { method: "POST", body: JSON.stringify(SETTINGS) }).catch(() => status("could not save settings"));
+    status(markerHidesPaper() ? "marker hides paper dots" : "paper dots show through the marker");
+  };
+  m.appendChild(b);
+  m.classList.add("open");
+  placePop(m, r);
+};
 
 // ---------- dockable panels: toolbar and favorites dock snap to any edge ----------
 const EDGES = ["top", "bottom", "left", "right"];

@@ -47,6 +47,8 @@ def main():
     e.add_argument("--snap", action="store_true", help="snap straight highlights to text lines")
     e.add_argument("--chapter", help="export one chapter: a (part of a) bookmark title")
     e.add_argument("--pages", help="export a page range, e.g. 30-41 (1-based, inclusive)")
+    e.add_argument("--dots-over-marker", action="store_true",
+                   help="Samsung's look: the paper's dots or lines show through highlights")
     ch = sub.add_parser("chapters")
     ch.add_argument("src")
     sv = sub.add_parser("serve", help="note library in the browser (upload, open, export)")
@@ -100,7 +102,7 @@ def main():
             pages = list(range(int(lo) - 1, int(hi or lo)))
             if not a.out:
                 out = inkmod.stem(path) + " - p%s.pdf" % a.pages
-        render.main(path, out, pages, chapter)
+        render.main(path, out, pages, chapter, not a.dots_over_marker)
         print(out)
     elif a.cmd == "edit":
         import serve

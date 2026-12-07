@@ -8,7 +8,7 @@ Library layout (DIR, default ~/.local/share/penlift):
   notes/<id>/source.sdocx  (or source.pdf) as uploaded
   notes/<id>/note.ink.json, note.bg.pdf, thumb.png, exports/
   trash/<id>/              deleted notes are moved here, never removed
-  settings.json            editor settings shared by all notes (favorite pens)
+  settings.json            editor settings shared by all notes (favorite pens, layout, marker look)
 
 Set PENLIFT_PASSWORD to require HTTP Basic auth (any user name).
 """
@@ -86,17 +86,17 @@ class Note:
             shutil.copyfile(self.path, bak)  # keep the very first version once
         inkmod.save(ink, self.path)
 
-    def export(self, chapter_index=None):
+    def export(self, chapter_index=None, marker_hides_paper=True):
         os.makedirs(self.export_dir, exist_ok=True)
         base = os.path.join(self.export_dir, safe_name(self.name))
         if chapter_index is None:
             out = base + ".pdf"
-            render.main(self.path, out)
+            render.main(self.path, out, marker_hides_paper=marker_hides_paper)
         else:
             ch = outline.cached(self.bg)[int(chapter_index)]
             parts = outline.path(ch).split(" / ")[-2:]
             out = base + " - " + " - ".join(safe_name(p) for p in parts) + ".pdf"
-            render.main(self.path, out, list(range(ch["page"], ch["end"])), ch)
+            render.main(self.path, out, list(range(ch["page"], ch["end"])), ch, marker_hides_paper)
         return out
 
 
@@ -397,7 +397,7 @@ def make_handler(lib, password=None):
                 return self.json({"strokes": parts})
             if rest == "export":
                 req = json.loads(body or b"{}")
-                out = note.export(req.get("chapter"))
+                out = note.export(req.get("chapter"), lib.settings().get("markerHidesPaper", True))
                 url = "exports/" + urllib.parse.quote(os.path.basename(out))
                 return self.json({"pdf": out, "name": os.path.basename(out), "url": url, "download": note.library})
             return self.json({}, 404)

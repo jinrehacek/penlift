@@ -148,8 +148,10 @@ def layer(w, h, draw):
     return pikepdf.open(io.BytesIO(buf.getvalue()))  # caller keeps the Pdf alive
 
 
-def main(src, out, pages=None, chapter=None):
-    """Render the whole document, or only `pages` (0-based, sorted) with `chapter`'s sub-bookmarks."""
+def main(src, out, pages=None, chapter=None, marker_hides_paper=True):
+    """Render the whole document, or only `pages` (0-based, sorted) with `chapter`'s sub-bookmarks.
+    marker_hides_paper: on paper pages, highlights cover the dot/line template (False: Samsung's
+    look, where the template shows through the marker)."""
     path = inkmod.extract(src) if src.endswith(".sdocx") else src
     ink = inkmod.load(path)
     pdf = pikepdf.open(inkmod.background_path(path, ink))
@@ -165,10 +167,7 @@ def main(src, out, pages=None, chapter=None):
         hls = [st for st in page["strokes"] if st["tool"] == "highlighter"]
         pens = [st for st in page["strokes"] if st["tool"] != "highlighter"]
 
-        def under(cr):
-            if paper:  # paper color first, under the highlights and the page's dots or lines
-                cr.set_source_rgb(*rgb({"color": paper}))
-                cr.paint()
+        def highlights(cr):
             # one opaque group per color+alpha, then apply the alpha once: overlaps don't darken
             groups = {}
             for st in hls:
@@ -184,6 +183,30 @@ def main(src, out, pages=None, chapter=None):
                 cr.paint_with_alpha(a)
                 cr.set_operator(cairo.OPERATOR_OVER)
 
+        def under(cr):
+            if paper:  # paper color first, under the page's dots or lines
+                cr.set_source_rgb(*rgb({"color": paper}))
+                cr.paint()
+            if not (paper and marker_hides_paper):
+                highlights(cr)
+
+        def patch(cr):
+            # Paper pages: the dot/line template sits in the background, above an underlay. Samsung
+            # lets the dots show through the marker; instead, repaint paper + highlights on top of
+            # the background, cut to the highlight shapes, so the marker hides the dots.
+            cr.push_group()
+            cr.set_source_rgb(*rgb({"color": paper}))
+            cr.paint()
+            highlights(cr)
+            colored = cr.pop_group()
+            cr.push_group()
+            cr.set_source_rgb(0, 0, 0)
+            for st in hls:
+                draw_highlighter(cr, [(x * s, y * s) for x, y, _ in st["pts"]], st["width"] * s)
+            shape = cr.pop_group()
+            cr.set_source(colored)
+            cr.mask(shape)
+
         def over(cr):
             cr.set_line_join(cairo.LINE_JOIN_ROUND)
             for st in pens:
@@ -192,6 +215,9 @@ def main(src, out, pages=None, chapter=None):
         if hls or paper:
             lay = layer(w, h, under)
             pdf.pages[i].add_underlay(lay.pages[0])
+        if hls and paper and marker_hides_paper:
+            lay = layer(w, h, patch)
+            pdf.pages[i].add_overlay(lay.pages[0])
         if pens:
             lay = layer(w, h, over)
             pdf.pages[i].add_overlay(lay.pages[0])
