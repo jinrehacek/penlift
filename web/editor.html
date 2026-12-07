@@ -679,13 +679,32 @@ let drag = null;
 
 // The pen and the mouse draw. Once this device has seen a pen, fingers only scroll and zoom, and a
 // touch near a pen in use (down, or hovering) is a resting palm. Without a pen, a finger draws.
-let penSeen = false, penLast = -Infinity;
-try { penSeen = localStorage.getItem("penSeen") === "1"; } catch {}
+// A choice made in Settings ("draw" | "navigate") overrides the detection.
+let penSeen = false, fingerPref = null, penLast = -Infinity;
+try { penSeen = localStorage.getItem("penSeen") === "1"; fingerPref = localStorage.getItem("fingers"); } catch {}
+const penOnly = () => fingerPref ? fingerPref === "navigate" : penSeen;
 const PALM_MS = 500;
 const penBusy = () => (drag && drag.pen) || performance.now() - penLast < PALM_MS;
-function setPenSeen(on) {
-  penSeen = on;
-  try { localStorage.setItem("penSeen", on ? "1" : "0"); } catch {}
+function notePenSeen() {
+  if (penSeen) return;
+  penSeen = true;
+  try { localStorage.setItem("penSeen", "1"); } catch {}
+  if (!fingerPref) status("pen detected: fingers now scroll and zoom");
+}
+function setFingerPref(p) {
+  fingerPref = p;
+  try { localStorage.setItem("fingers", p); } catch {}
+}
+// drop a finger's drag that turned out to be a palm or the start of a pinch, undoing what it did
+function cancelDrag() {
+  const d = drag; drag = null;
+  if (d.kind === "draw") { liveClear(); live.cv.classList.remove("hl"); }
+  else if (d.kind === "erase") {
+    const u = undoStack.pop();
+    if (d.n) { INK.pages[d.pi].strokes = JSON.parse(u.data); renderPage(d.pi); }
+  } else if (d.kind === "move") renderSelection();
+  else if (d.kind === "box") d.rect.remove();
+  return d;
 }
 // the eraser end (button 5), or a barrel button held as the pen lands (buttons 2), erases whatever the tool
 const penErases = (e) => e.pointerType === "pen" && (e.button === 5 || (e.buttons & 32) || (e.buttons & 2));
@@ -693,14 +712,13 @@ const penErases = (e) => e.pointerType === "pen" && (e.button === 5 || (e.button
 function onDown(pi, e) {
   stopFling();
   if (e.pointerType === "pen") {
-    penLast = performance.now(); abortTouch();
-    if (!penSeen) { setPenSeen(true); status("pen detected: fingers now scroll and zoom"); }
+    penLast = performance.now(); abortTouch(); notePenSeen();
+    if (drag && drag.touch) cancelDrag();  // a palm got there first
   }
   if (e.pointerType === "touch") {
     if (penBusy()) return;
-    if (drag && drag.touch && drag.kind === "draw") {  // a second finger: the first one began a pinch, not a stroke
-      const d = drag; drag = null;
-      liveClear(); live.cv.classList.remove("hl");
+    if (drag && drag.touch) {  // a second finger: the first one began a pinch, not an edit
+      const d = cancelDrag();
       touchDown(d.pi, d.id, d.cx, d.cy);
     }
     if (gesture || touchNavigates(pi, e)) return touchDown(pi, e.pointerId, e.clientX, e.clientY);
@@ -799,7 +817,7 @@ function eraseAt(pi, x, y) {
 const touches = new Map();  // navigating fingers: pointerId -> { x, y, pi } in client px
 let gesture = null, fling = 0, scrollRest = { x: 0, y: 0 };
 function touchNavigates(pi, e) {
-  if (tool !== "select") return penSeen;
+  if (tool !== "select") return penOnly();
   const [x, y] = toPage(pages[pi], e), hit = hitTest(pi, x, y, tolUnits(pages[pi]));
   return !(hit && sel.page === pi && sel.ids.has(hit.id));  // a finger on the selection drags it
 }
@@ -1326,12 +1344,12 @@ $("#setbtn").onclick = (e) => {
   };
   m.appendChild(b);
   const f = document.createElement("button");
-  f.innerHTML = `<span>${penSeen ? "✓ " : ""}Only the pen draws</span><kbd>this device</kbd>`;
-  f.title = "On: fingers scroll and zoom, and a resting palm is ignored. Turns on by itself the first time you use a pen.";
+  f.innerHTML = `<span>${penOnly() ? "✓ " : ""}Only the pen draws</span><kbd>this device</kbd>`;
+  f.title = "On: fingers scroll and zoom, and a resting palm is ignored. Turns on by itself the first time you use a pen, unless you switched it off here.";
   f.onclick = () => {
     m.classList.remove("open");
-    setPenSeen(!penSeen);
-    status(penSeen ? "only the pen draws; fingers scroll and zoom" : "fingers draw with the drawing tools");
+    setFingerPref(penOnly() ? "draw" : "navigate");
+    status(penOnly() ? "only the pen draws; fingers scroll and zoom" : "fingers draw with the drawing tools");
   };
   m.appendChild(f);
   m.classList.add("open");
