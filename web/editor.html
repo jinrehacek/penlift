@@ -239,6 +239,9 @@ body.erasing svg { cursor: cell; }
 <div id="pages"></div>
 <script>
 "use strict";
+// writes carry the CSRF token from the cookie the page came with; the server refuses them without it
+const csrf = () => (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/) || [])[1] || "";
+const post = (url, body) => fetch(url, { method: "POST", body, headers: { "X-CSRFToken": csrf() } });
 const NS = "http://www.w3.org/2000/svg";
 const PEN_GAIN = 0.45, PRESSURE_MIX = 0.5, HL_CORNER = 0.18, HL_EXTEND = 0.25;
 const FOUNTAIN_OUTLINE_STEP = 0.5;
@@ -564,7 +567,7 @@ function liveAdd(d) {
   L.drawn = P.length;
 }
 async function snapNew(pi, s) {
-  const r = await fetch("snapstroke", { method: "POST", body: JSON.stringify({ page: pi, stroke: s, mode: snapMode() }) });
+  const r = await post("snapstroke", JSON.stringify({ page: pi, stroke: s, mode: snapMode() }));
   if (!r.ok) return;
   const parts = (await r.json()).strokes;
   if (!parts || !parts.length) return;  // nothing to snap to: keep as drawn
@@ -649,7 +652,7 @@ function toggleToc() {
 async function exportPdf(chapter) {
   if (dirty && !(await save())) return;
   status(chapter ? `exporting “${chapter.title}”…` : "exporting…", true);
-  const r = await fetch("export", { method: "POST", body: JSON.stringify({ chapter: chapter ? chapter.index : null }) });
+  const r = await post("export", JSON.stringify({ chapter: chapter ? chapter.index : null }));
   if (!r.ok) { status("export failed", true); return; }
   const j = await r.json();
   if (j.download) {
@@ -984,7 +987,7 @@ async function loadSettings() {
 }
 function saveFavs() {
   SETTINGS.favorites = FAVS.map(({ el, ...x }) => x); SETTINGS.layout = LAYOUT;
-  fetch("/api/settings", { method: "POST", body: JSON.stringify(SETTINGS) }).catch(() => status("could not save favorites"));
+  post("/api/settings", JSON.stringify(SETTINGS)).catch(() => status("could not save favorites"));
 }
 function renderFavs() {
   const box = $("#favs"); box.replaceChildren();
@@ -1237,7 +1240,7 @@ function onPinch(e) {
   clearTimeout(pinch.t); pinch.t = setTimeout(pinchEnd, 150);
 }
 async function save() {
-  const r = await fetch("ink", { method: "POST", body: JSON.stringify(INK) });
+  const r = await post("ink", JSON.stringify(INK));
   if (!r.ok) { status("save failed"); return false; }
   setDirty(false); return true;
 }
@@ -1350,14 +1353,14 @@ async function setSnap(mode) {
   const before = JSON.stringify(INK.pages.map(p => p.strokes));
   let ink = INK;
   if (snapMode()) {  // restore as drawn first
-    const r = await fetch("unsnap", { method: "POST", body: JSON.stringify(ink) });
+    const r = await post("unsnap", JSON.stringify(ink));
     if (!r.ok) { status("snap failed"); return; }
     ink = (await r.json()).ink;
   }
   ink.snap = mode;
   let msg = "text snap off: highlights as drawn";
   if (mode) {
-    const r = await fetch("snap?mode=" + mode, { method: "POST", body: JSON.stringify(ink) });
+    const r = await post("snap?mode=" + mode, JSON.stringify(ink));
     if (!r.ok) { status("snap failed"); return; }
     const j = await r.json(); ink = j.ink; msg = j.msg;
   }
@@ -1397,7 +1400,7 @@ $("#setbtn").onclick = (e) => {
     m.classList.remove("open");
     SETTINGS.markerHidesPaper = !markerHidesPaper();
     pages.forEach(applyMarkerLook);
-    fetch("/api/settings", { method: "POST", body: JSON.stringify(SETTINGS) }).catch(() => status("could not save settings"));
+    post("/api/settings", JSON.stringify(SETTINGS)).catch(() => status("could not save settings"));
     status(markerHidesPaper() ? "marker hides paper dots" : "paper dots show through the marker");
   };
   m.appendChild(b);
@@ -1465,7 +1468,7 @@ function layoutPanels() {
 function saveLayout() {
   SETTINGS.layout = LAYOUT;
   SETTINGS.favorites = FAVS.map(({ el, ...x }) => x);
-  fetch("/api/settings", { method: "POST", body: JSON.stringify(SETTINGS) }).catch(() => {});
+  post("/api/settings", JSON.stringify(SETTINGS)).catch(() => {});
 }
 function nearestEdge(x, y) {
   const d = { top: y, bottom: innerHeight - y, left: x, right: innerWidth - x };
