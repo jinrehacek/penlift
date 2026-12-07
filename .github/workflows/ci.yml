@@ -93,6 +93,16 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    services:
+      postgres:
+        image: docker.io/library/postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: penlift
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -103,6 +113,10 @@ jobs:
           enable-cache: true
       - run: uv sync
       - run: uv run --no-sync pytest --cov --cov-report=term-missing
+      - name: Server tests on Postgres
+        env:
+          PENLIFT_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/penlift
+        run: uv run --no-sync pytest tests/test_server.py
       - name: Coverage summary
         if: always()
         run: |

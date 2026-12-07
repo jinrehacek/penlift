@@ -76,6 +76,9 @@ body.dragging #drop { display: grid; }
 <div id="toast"></div>
 <script>
 "use strict";
+// writes carry the CSRF token from the cookie the page came with; the server refuses them without it
+const csrf = () => (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/) || [])[1] || "";
+const post = (url, body) => fetch(url, { method: "POST", body, headers: { "X-CSRFToken": csrf() } });
 const $ = (q) => document.querySelector(q);
 let NOTES = [];
 let toastTimer = 0;
@@ -126,11 +129,11 @@ function menu(btn, n) {
     ["Export PDF", () => exportNote(n)],
     ["Rename", async () => {
       const name = prompt("Name", n.name); if (!name || name === n.name) return;
-      await fetch(`/api/notes/${n.id}/rename`, { method: "POST", body: JSON.stringify({ name }) }); load();
+      await post(`/api/notes/${n.id}/rename`, JSON.stringify({ name })); load();
     }],
     ["Delete", async () => {
       if (!confirm(`Delete “${n.name}”? It moves to the library's trash folder.`)) return;
-      await fetch(`/api/notes/${n.id}/delete`, { method: "POST" }); toast("moved to trash"); load();
+      await post(`/api/notes/${n.id}/delete`); toast("moved to trash"); load();
     }, "danger"],
   ];
   for (const [label, fn, cls] of items) {
@@ -144,7 +147,7 @@ function menu(btn, n) {
 addEventListener("click", (e) => { if (!e.target.closest(".menu")) closeMenu(); });
 async function exportNote(n) {
   toast(`exporting “${n.name}”…`, 0);
-  const r = await fetch(`/n/${n.id}/export`, { method: "POST", body: "{}" });
+  const r = await post(`/n/${n.id}/export`, "{}");
   if (!r.ok) { toast("export failed"); return; }
   const j = await r.json();
   const a = document.createElement("a"); a.href = `/n/${n.id}/` + j.url; a.download = j.name; document.body.appendChild(a); a.click(); a.remove();
@@ -162,6 +165,7 @@ function upload(files) {
     const x = new XMLHttpRequest();
     x.open("POST", "/api/upload");
     x.setRequestHeader("X-Filename", encodeURIComponent(f.name));
+    x.setRequestHeader("X-CSRFToken", csrf());
     x.upload.onprogress = (e) => { if (e.lengthComputable) card.querySelector(".bar").style.width = (100 * e.loaded / e.total) + "%"; };
     x.upload.onload = () => { card.querySelector(".thumb").textContent = "decoding…"; };
     x.onload = () => {

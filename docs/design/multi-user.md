@@ -146,11 +146,14 @@ Rough order. Each item should leave single-user mode working.
    - [x] Add lefthook, poethepoet tasks, pytest with pytest-cov, and ty.
    - [x] Add the CI workflow, CodeQL and Dependabot. Pin Actions by SHA and turn on the SHA-pinning setting.
    - [x] Add the image workflow that builds both architectures and publishes the `edge`, version and `stable` tags to GHCR with provenance.
-   - [ ] Add the required checks to the `main!!` ruleset, and set the Actions budget to $0.
+   - [x] Add the required checks to the `main!!` ruleset.
+   - [ ] Set the Actions budget to $0 (Settings → Billing → Budgets; the API doesn't expose it for personal accounts).
 
 1. **Django in single-user mode.**
-   - [ ] Port every route in `src/serve.py` to Django, keeping the URLs, on SQLite with one implicit user.
-   - [ ] Keep `penlift serve` and `penlift edit` working, and keep the existing password option for LAN use.
+   - [x] Port every route in `src/serve.py` to Django, keeping the URLs, on SQLite with one implicit user. Postgres works through `PENLIFT_DATABASE_URL`, and CI runs the server tests on both.
+   - [x] Keep `penlift serve` and `penlift edit` working, and keep the existing password option for LAN use.
+   - Waitress serves the app in-process, so `penlift serve` and the Docker image start it the same way.
+   - Django's CSRF check is on, and the pages send the token with every write. Before, any website could post to a LAN install, because the browser resends Basic auth on its own.
 2. **Sandboxed worker.**
    - [ ] Move `pdftocairo`, `pdftotext`, pikepdf, `.sdocx` decoding and export behind an internal HTTP service in its own container.
    - [ ] Give it no network access, a non-root user, the read and write limits above, and per-call time and memory limits.
