@@ -146,7 +146,8 @@ Rough order. Each item should leave single-user mode working.
    - [x] Add lefthook, poethepoet tasks, pytest with pytest-cov, and ty.
    - [x] Add the CI workflow, CodeQL and Dependabot. Pin Actions by SHA and turn on the SHA-pinning setting.
    - [x] Add the image workflow that builds both architectures and publishes the `edge`, version and `stable` tags to GHCR with provenance.
-   - [ ] Add the required checks to the `main!!` ruleset, and set the Actions budget to $0.
+   - [x] Add the required checks to the `main!!` ruleset.
+   - [ ] Set the Actions budget to $0 (Settings → Billing → Budgets; the API doesn't expose it for personal accounts).
 
 1. **Django in single-user mode.**
    - [ ] Port every route in `src/serve.py` to Django, keeping the URLs, on SQLite with one implicit user.
