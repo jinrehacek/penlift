@@ -146,7 +146,7 @@ def _outline_edge(cr, edge):
     """Follow quadratic curves through the edge midpoints, as in the editor."""
     px, py = edge[0]
     cr.line_to(px, py)
-    for (x, y), (nx, ny) in itertools.pairwise(edge):
+    for (x, y), (nx, ny) in itertools.pairwise(edge[1:]):
         ex, ey = (x + nx) / 2, (y + ny) / 2
         cr.curve_to((px + 2 * x) / 3, (py + 2 * y) / 3, (ex + 2 * x) / 3, (ey + 2 * y) / 3, ex, ey)
         px, py = ex, ey

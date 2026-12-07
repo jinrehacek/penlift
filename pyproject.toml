@@ -56,6 +56,10 @@ branch = true
 [tool.ty.environment]
 extra-paths = ["src", "tests"]
 
+[tool.poe]
+# tasks run in the environment `uv run poe` already set up, without poe syncing it again
+executor = { type = "simple" }
+
 [tool.poe.tasks]
 fmt = { shell = "ruff format . && ruff check --fix .", help = "Format and auto-fix" }
 lint = { shell = "ruff format --check . && ruff check .", help = "Check formatting and lint" }
