@@ -16,7 +16,7 @@ def _named_dests(pdf):
             dests[str(k)] = v
     old = pdf.Root.get("/Dests")
     if old is not None:
-        for k in old.keys():
+        for k in old:
             dests[str(k)[1:]] = old[k]
     return dests
 

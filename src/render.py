@@ -5,6 +5,7 @@ corners are slightly rounded (a band of the stroke's width, Minkowski-summed wit
 """
 
 import io
+import itertools
 import math
 import sys
 
@@ -57,14 +58,14 @@ def draw_highlighter(cr, pts, width):
     r = width * HL_CORNER
     pts = _clean(pts, width * 0.15)
     cuts = [0]
-    for i, ((ax, ay), (bx, by), (cx, cy)) in enumerate(zip(pts, pts[1:], pts[2:]), 1):
+    for i, ((ax, ay), (bx, by), (cx, cy)) in enumerate(zip(pts, pts[1:], pts[2:], strict=False), 1):
         ux, uy, vx, vy = bx - ax, by - ay, cx - bx, cy - by
         if ux * vx + uy * vy < -0.75 * math.hypot(ux, uy) * math.hypot(vx, vy):
             cuts.append(i)
     cuts.append(len(pts) - 1)
 
     ends = []
-    for first, last in zip(cuts, cuts[1:]):
+    for first, last in itertools.pairwise(cuts):
         run = pts[first : last + 1]
         for end, nxt, turn in ((0, 1, first > 0), (-1, -2, last < len(pts) - 1)):
             (x, y), (u, v) = run[end], run[nxt]
@@ -145,7 +146,7 @@ def _outline_edge(cr, edge):
     """Follow quadratic curves through the edge midpoints, as in the editor."""
     px, py = edge[0]
     cr.line_to(px, py)
-    for (x, y), (nx, ny) in zip(edge[1:], edge[2:]):
+    for (x, y), (nx, ny) in itertools.pairwise(edge):
         ex, ey = (x + nx) / 2, (y + ny) / 2
         cr.curve_to((px + 2 * x) / 3, (py + 2 * y) / 3, (ex + 2 * x) / 3, (ey + 2 * y) / 3, ex, ey)
         px, py = ex, ey

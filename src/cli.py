@@ -118,7 +118,7 @@ def main():
             lo, _, hi = a.pages.partition("-")
             pages = list(range(int(lo) - 1, int(hi or lo)))
             if not a.out:
-                out = inkmod.stem(path) + " - p%s.pdf" % a.pages
+                out = inkmod.stem(path) + f" - p{a.pages}.pdf"
         render.main(path, out, pages, chapter, not a.dots_over_marker)
         print(out)
     elif a.cmd == "edit":

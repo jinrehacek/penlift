@@ -34,10 +34,13 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "S", "DJ", "RUF"]
 ignore = [
     "S603",  # subprocess calls without a shell are how we run poppler; the worker sandbox is the defense
     "S607",  # poppler tools are found on PATH on purpose
+    "UP031",  # printf-style % formatting is fine; rewriting it adds churn, not safety
 ]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101"]
+# the per-page drawing closures run inside the same loop iteration that defines them
+"src/render.py" = ["B023"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "tests"]

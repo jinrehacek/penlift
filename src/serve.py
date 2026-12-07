@@ -37,9 +37,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(os.path.dirname(HERE), "web")
 sys.path.insert(0, HERE)
 import ink as inkmod  # noqa: E402
+import outline  # noqa: E402
 import render  # noqa: E402
 import snap as snapmod  # noqa: E402
-import outline  # noqa: E402
 
 DPIS = (144, 216, 300, 432, 600, 864)  # resolution tiers the editor may ask for
 MAX_UPLOAD = 300 * 1024 * 1024
@@ -57,7 +57,9 @@ class Note:
         pdf = pikepdf.open(self.bg)
         self.sizes = [[float(v) for v in p.mediabox] for p in pdf.pages]
         st = os.stat(self.bg)  # a rebuilt background gets a fresh cache, not old page images
-        key = hashlib.sha1(f"{os.path.abspath(self.bg)}|{st.st_mtime_ns}|{st.st_size}".encode()).hexdigest()[:12]
+        key = hashlib.sha1(
+            f"{os.path.abspath(self.bg)}|{st.st_mtime_ns}|{st.st_size}".encode(), usedforsecurity=False
+        ).hexdigest()[:12]
         self.cache = os.path.join(tempfile.gettempdir(), "penlift-" + key)
         os.makedirs(self.cache, exist_ok=True)
         self._lines = None
@@ -298,7 +300,7 @@ def make_handler(lib, password=None):
                 return self.send(200, read_file("sw.js"), "text/javascript", {"Service-Worker-Allowed": "/"})
             if p == "/":
                 if lib.single:
-                    return self.send(302, "", extra={"Location": "/n/%s/" % lib.single})
+                    return self.send(302, "", extra={"Location": f"/n/{lib.single}/"})
                 return self.send(200, read_file("library.html"), "text/html; charset=utf-8")
             if p == "/api/notes" and lib.data:
                 return self.json(lib.listing())
@@ -439,12 +441,11 @@ def make_handler(lib, password=None):
 
 def serve(lib, host, port, open_browser, password=None):
     srv = http.server.ThreadingHTTPServer((host, port), make_handler(lib, password))
-    url = "http://%s:%d/" % ("127.0.0.1" if host in ("0.0.0.0", "::") else host, port)
+    url = "http://%s:%d/" % ("127.0.0.1" if host in ("0.0.0.0", "::") else host, port)  # noqa: S104 (only builds the URL)
     print("penlift at", url, flush=True)
     if host not in ("127.0.0.1", "localhost", "::1") and not password:
         print(
-            "warning: listening on %s without PENLIFT_PASSWORD; anyone who can reach it can read and change notes"
-            % host,
+            f"warning: listening on {host} without PENLIFT_PASSWORD; anyone who can reach it can read and change notes",
             flush=True,
         )
     if open_browser:

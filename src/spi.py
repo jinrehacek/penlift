@@ -142,7 +142,11 @@ def predict(mode, left, above, side):
         corner = (left[1] + 2 * left[0] + above[1] + 2) // 4
 
         def smooth(edge):
-            return [corner] + [(a + 2 * b + c + 2) // 4 for a, b, c in zip(edge, edge[1:], edge[2:])] + [edge[-1]]
+            return (
+                [corner]
+                + [(a + 2 * b + c + 2) // 4 for a, b, c in zip(edge, edge[1:], edge[2:], strict=False)]
+                + [edge[-1]]
+            )
 
         left, above = smooth(left), smooth(above)
     y, x = np.ogrid[:n, :n]
@@ -237,14 +241,14 @@ def intra(bits, edges_pair, markers, q, plane):
             for y in range(sy, sy + base, n):
                 for x in range(sx, sx + base, n):
                     my, mx = y // 4 + 1, x // 4 + 1
-                    l, a = int(markers[my, mx - 1]), int(markers[my - 1, mx])
-                    l, a = (2 if l == 17 else l), (2 if a == 17 else a)
+                    lm, a = int(markers[my, mx - 1]), int(markers[my - 1, mx])
+                    lm, a = (2 if lm == 17 else lm), (2 if a == 17 else a)
                     if bits.read():
-                        mode = a if l != a and bits.read() else l
+                        mode = a if lm != a and bits.read() else lm
                     elif bits.read():
                         mode = 17 if bits.read() else 2
                     else:
-                        mode = [m for m in range(18) if m not in (2, l)][bits.read(4)]
+                        mode = [m for m in range(18) if m not in (2, lm)][bits.read(4)]
                     markers[my : my + n // 4, mx : mx + n // 4] = mode
                     parts.append((y, x, mode))
             if n == 4:

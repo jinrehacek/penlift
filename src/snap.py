@@ -233,7 +233,7 @@ def snap(ink, pdf, mode="lines"):
     ink = copy.deepcopy(ink)
     pages = text_lines(pdf)
     done = total = 0
-    for pg, (pw, lines) in zip(ink["pages"], pages):
+    for pg, (pw, lines) in zip(ink["pages"], pages, strict=False):
         k = ink["page_w"] / pw
         body_h = body_height(lines, k)
         out = []

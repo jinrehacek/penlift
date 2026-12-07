@@ -82,7 +82,8 @@ class Stroke:
             t += v
             self.times.append(t)
         self.trailer_off = p
-        assert self.end - p in TRAILERS, (page, hex(start))
+        if self.end - p not in TRAILERS:
+            raise ValueError(f"unknown stroke trailer on page {page} at {start:#x}")
         if self.has_color:
             self.color_off = p + 6
             self.color = struct.unpack_from("<I", data, self.color_off)[0]  # ARGB
