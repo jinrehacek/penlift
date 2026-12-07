@@ -86,9 +86,66 @@ Self-hosters are the controllers for their own instances. Penlift provides the e
 - The app runs behind Caddy on the operator's server. Caddy is set up outside this repo.
 - Backups are a nightly `pg_dump` plus restic of `/data` to off-site storage.
 
+### Python packaging
+
+- `pyproject.toml` declares the dependencies and holds the settings for ruff, ty, pytest and the task runner. uv installs everything from `uv.lock`, so the laptop, CI and Docker get identical versions. `requirements.txt` goes away.
+- Docker installs through uv too, not Debian's `python3-*` packages. pycairo publishes no Linux wheels (1.29.2 ships only Windows wheels and source), so uv compiles it. A build stage carries the compiler and the cairo headers. The runtime stage copies the finished venv and keeps only the runtime libraries, plus `poppler-utils` from apt.
+
+### Code checks
+
+- Ruff both lints and formats Python, with a 120-character line limit. Only 7 current lines are longer than that, against 69 longer than 100.
+- The lint rules are the defaults (`E`, `F`, `W`) plus `I` (import order), `B` (likely bugs), `UP` (modern syntax), `SIM` (simpler code), `S` (security), `DJ` (Django) and `RUF`.
+  - `S603` and `S607` are ignored, because calling poppler by name is intentional. The sandboxed worker is the real defense.
+  - `S101` (`assert`) is ignored in tests.
+- On the current code these rules find 86 issues. Most are mechanical: 22 `%` format strings and 14 `zip()` calls without `strict=`. Check the 15 `B023` hits (closures that capture a loop variable) by hand, because some may be real bugs.
+- The first formatting pass rewrites 10 files in one commit. That commit goes in `.git-blame-ignore-revs` so `git blame` skips it.
+- Biome lints and formats the TypeScript, with `noExplicitAny` set to error.
+- ty type-checks Python. If ty can't type Django models when the port starts, switch to mypy with django-stubs.
+- pytest runs the tests, including the existing `unittest` ones unchanged. pytest-cov reports coverage, with no minimum yet.
+- lefthook runs `ruff format`, `ruff check --fix` and `biome check --write` on staged files before each commit. `stage_fixed: true` re-stages whatever they fix, so the commit goes through already formatted. A file that is only partly staged has to be re-added by hand.
+- `uv run poe check` (poethepoet tasks in `pyproject.toml`) runs everything CI runs, locally.
+
+### CI
+
+GitHub Actions runs on every pull request and every push to `main`. Standard runners are free on public repos. The account's Actions budget is set to $0 so nothing can bill by surprise.
+
+- **Jobs:**
+  - lint and format checks with ruff and Biome
+  - type checks with ty and `tsc`
+  - tests with a coverage report in the job summary
+  - a Docker build, then a smoke test that starts the container and expects `GET /` to return 200
+  - CodeQL for Python and TypeScript
+  - a dependency vulnerability audit
+- **Dependabot** updates uv, npm, Docker and Actions dependencies.
+- **Pinning.** Every third-party Action is pinned to a commit SHA, and the repo setting that requires SHA pinning is on. Dependabot bumps the SHAs.
+- **Speed.** A new push cancels the older run on the same branch. Every job has a timeout. Docs-only changes skip the code jobs.
+- **Contributor PRs.** Forks trigger only `pull_request`, never `pull_request_target`, so their code runs without secrets and with a read-only token. A first-time contributor's run waits for approval.
+- **Later:**
+  - worker tests with hostile files: a zip bomb, a huge PDF, a PDF that hangs poppler
+  - one or two Playwright tests that draw a stroke, save, reload and check it
+- **Merging.** Only the owner can merge. No one else has write access, so contributors fork and open PRs. The existing `main!!` ruleset already requires a PR and blocks force pushes and deleting `main`. It also lets the owner bypass, which is kept for emergencies. The CI jobs become required status checks in that ruleset once they've run once.
+
+### CD
+
+- Every push to `main` publishes `ghcr.io/jinrehacek/penlift:edge`.
+- A `v*` tag publishes `:X.Y.Z`, `:X.Y` and `:stable`.
+- Images are built for amd64 and arm64, each on its own native runner, and merged into one manifest. Both runner types are free on public repos.
+- Each image carries a build provenance attestation.
+- On the server, a systemd timer checks `:stable`. When the digest changes, it runs `pg_dump`, then `docker compose pull` and `up -d`. Migrations run when the container starts. The previous image stays on disk for rollback. GitHub has no credentials to the server.
+- `compose.yaml` pulls the GHCR image instead of building, so self-hosters get the same images.
+
 ## Work to do
 
 Rough order. Each item should leave single-user mode working.
+
+0. **Tooling and CI.** This comes first, so the Django port happens with checks in place.
+   - [ ] Add `pyproject.toml` and `uv.lock`, and remove `requirements.txt`.
+   - [ ] Move the Dockerfile to a uv build stage and a slim runtime stage.
+   - [ ] Configure ruff and fix the 86 findings, checking the `B023` ones by hand. Make the formatting commit and add it to `.git-blame-ignore-revs`.
+   - [ ] Add lefthook, poethepoet tasks, pytest with pytest-cov, and ty.
+   - [ ] Add the CI workflow, CodeQL and Dependabot. Pin Actions by SHA and turn on the SHA-pinning setting.
+   - [ ] Add the image workflow that builds both architectures and publishes the `edge`, version and `stable` tags to GHCR with provenance.
+   - [ ] Add the required checks to the `main!!` ruleset, and set the Actions budget to $0.
 
 1. **Django in single-user mode.**
    - [ ] Port every route in `src/serve.py` to Django, keeping the URLs, on SQLite with one implicit user.
@@ -112,7 +169,7 @@ Rough order. Each item should leave single-user mode working.
    - [ ] Add revocable secret links with optional expiry.
    - [ ] The links open a read-only editor view with a PDF download.
 7. **Frontend.**
-   - [ ] Add strict TS, an esbuild Docker build stage, `tsc --noEmit` and an `any` lint rule in CI.
+   - [ ] Add strict TS, Biome, an esbuild Docker build stage, and the `tsc --noEmit` and Biome jobs in CI.
    - [ ] Split `web/editor.html` into modules.
    - [ ] Build the signup, login, verify, reset, account and quota, and share-view pages.
    - [ ] Clear the service worker caches on logout.
@@ -128,6 +185,6 @@ Rough order. Each item should leave single-user mode working.
    - [ ] Add account deletion.
    - [ ] Set log retention and backup retention.
 10. **Deployment.**
-   - [ ] Update `compose.yaml` to run the web app, the worker and Postgres.
-   - [ ] Add the backup job.
+   - [ ] Update `compose.yaml` to pull the GHCR images and run the web app, the worker and Postgres.
+   - [ ] Add the backup job and the server's update timer, which runs `pg_dump` before every update.
    - [ ] Document the env vars and a sample Caddy block in the README.
