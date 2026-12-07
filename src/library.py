@@ -30,6 +30,10 @@ DPIS = (144, 216, 300, 432, 600, 864)  # resolution tiers the editor may ask for
 MAX_UPLOAD = 300 * 1024 * 1024
 
 
+class BadUpload(ValueError):
+    message = "only .sdocx and .pdf files"
+
+
 class Note:
     """One ink file plus its background PDF; caches page images and text lines."""
 
@@ -169,7 +173,7 @@ class Library:
     def upload(self, filename, data):
         ext = os.path.splitext(filename)[1].lower()
         if ext not in (".sdocx", ".pdf"):
-            raise ValueError("only .sdocx and .pdf files")
+            raise BadUpload(BadUpload.message)
         nid = uuid.uuid4().hex[:12]
         d = self.note_dir(nid)
         os.makedirs(d)

@@ -155,7 +155,7 @@ def test_upload_lists_and_names_the_note(lib, note):
 
 def test_upload_rejects_other_files(lib):
     status, body = lib.json("POST", "/api/upload", b"hello")  # default name upload.sdocx, not a zip
-    assert (status, body) == (400, {"error": "File is not a zip file"})
+    assert (status, body) == (400, {"error": "not a Samsung Notes file"})
     status, body = lib.json("POST", "/api/upload", b"hello", headers={"X-Filename": "notes.txt"})
     assert (status, body) == (400, {"error": "only .sdocx and .pdf files"})
     assert lib.json("GET", "/api/notes") == (200, [])
@@ -224,7 +224,7 @@ def test_snapping(lib, note):
     status, body = lib.json("POST", f"/n/{note}/snapstroke", {"page": 0, "stroke": stroke, "mode": "smart"})
     assert status == 200
     assert "strokes" in body
-    assert lib.json("POST", f"/n/{note}/snap", b"not json")[0] == 400
+    assert lib.json("POST", f"/n/{note}/snap", b"not json") == (400, {"error": "bad request"})
 
 
 def test_export_and_download(lib, note):

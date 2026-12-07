@@ -12,7 +12,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 import outline
 import snap as snapmod
-from library import DPIS, MAX_UPLOAD
+from library import DPIS, MAX_UPLOAD, BadUpload
 
 WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "web")
 
@@ -56,10 +56,15 @@ def post_api(view):
     def wrapped(request, *args, **kwargs):
         if int(request.META.get("CONTENT_LENGTH") or 0) > MAX_UPLOAD:
             return json_response({"error": "file too large"}, 413)
+        # fixed messages only: an exception's own text can describe the server's internals
         try:
             return view(request, *args, **kwargs)
-        except (ValueError, KeyError, TypeError, IndexError, zipfile.BadZipFile) as e:
-            return json_response({"error": str(e)}, 400)
+        except BadUpload:
+            return json_response({"error": BadUpload.message}, 400)
+        except zipfile.BadZipFile:
+            return json_response({"error": "not a Samsung Notes file"}, 400)
+        except (ValueError, KeyError, TypeError, IndexError):
+            return json_response({"error": "bad request"}, 400)
 
     return wrapped
 
@@ -104,9 +109,12 @@ def icon_svg(request):
     return send(read_file("icon.svg"), "image/svg+xml")
 
 
+ICONS = {name: name for name in ("icon-192.png", "icon-512.png", "icon-maskable.png")}
+
+
 @require_GET
 def icon_png(request, name):
-    return send(read_file(name), "image/png", {"Cache-Control": "max-age=604800"})
+    return send(read_file(ICONS[name]), "image/png", {"Cache-Control": "max-age=604800"})
 
 
 @require_GET
