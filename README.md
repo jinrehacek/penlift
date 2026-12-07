@@ -75,6 +75,8 @@ Requires Python 3, `pikepdf`, `pycairo`, NumPy, Pillow and poppler (`pdftocairo`
 | ⠿ grip | drag the toolbar or the favorites dock to any edge; same edge = stacked (the ⇄ button toggles) |
 | Ctrl+S | save `note.ink.json` (the first save keeps `note.ink.json.orig`) |
 
+On a tablet, the first pen stroke switches the device to pen-only. The pen draws; one finger scrolls, two fingers pinch-zoom, and a tap selects with the select tool. Touches while the pen is down or hovering count as a resting palm and are ignored. The pen's eraser end, or its side button held as the pen lands, erases strokes whatever the tool. Settings → "Only the pen draws" switches finger drawing back on for that device.
+
 The magnet button sets text snap. **Straight lines** snaps highlights that cover a single text line, including ones you draw afterwards. **Smart** (experimental) also turns scribbles into textbook-style highlights: a band per line over a paragraph, one box around a display formula. **Off** restores every highlight as drawn. The setting is saved with the note; favorite pens are saved for all notes.
 
 ## Scripting

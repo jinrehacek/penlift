@@ -170,7 +170,8 @@ body.nodock #dock { display: none; }
   border-radius: 50%; background: #e3a008; vertical-align: 1px; }
 #pages { width: max-content; min-width: 100%; padding: 70px 24px 60vh; transform-origin: 0 0; }
 .page { position: relative; width: var(--pw, 900px); margin: 0 auto 14px; background: #fff; box-shadow: var(--page-shadow);
-  content-visibility: auto; }  /* off-screen pages are not painted */
+  content-visibility: auto;  /* off-screen pages are not painted */
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }  /* no long-press callout on tablets */
 #pages.pinching { will-change: transform; }
 .page img { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
 .page svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
@@ -676,11 +677,42 @@ function toPage(pg, e) {
 const tolUnits = (pg) => 7 * PW / pg.svg.clientWidth;
 let drag = null;
 
+// The pen and the mouse draw. Once this device has seen a pen, fingers only scroll and zoom, and a
+// touch near a pen in use (down, or hovering) is a resting palm. Without a pen, a finger draws.
+let penSeen = false, penLast = -Infinity;
+try { penSeen = localStorage.getItem("penSeen") === "1"; } catch {}
+const PALM_MS = 500;
+const penBusy = () => (drag && drag.pen) || performance.now() - penLast < PALM_MS;
+function setPenSeen(on) {
+  penSeen = on;
+  try { localStorage.setItem("penSeen", on ? "1" : "0"); } catch {}
+}
+// the eraser end (button 5), or a barrel button held as the pen lands (buttons 2), erases whatever the tool
+const penErases = (e) => e.pointerType === "pen" && (e.button === 5 || (e.buttons & 32) || (e.buttons & 2));
+
 function onDown(pi, e) {
-  if (e.button !== 0) return;
+  stopFling();
+  if (e.pointerType === "pen") {
+    penLast = performance.now(); abortTouch();
+    if (!penSeen) { setPenSeen(true); status("pen detected: fingers now scroll and zoom"); }
+  }
+  if (e.pointerType === "touch") {
+    if (penBusy()) return;
+    if (drag && drag.touch && drag.kind === "draw") {  // a second finger: the first one began a pinch, not a stroke
+      const d = drag; drag = null;
+      liveClear(); live.cv.classList.remove("hl");
+      touchDown(d.pi, d.id, d.cx, d.cy);
+    }
+    if (gesture || touchNavigates(pi, e)) return touchDown(pi, e.pointerId, e.clientX, e.clientY);
+  }
+  if (drag) return;  // one stroke at a time: a second pointer must not take it over
+  const erase = penErases(e);
+  if (e.button !== 0 && !erase) return;
   const pg = pages[pi], [x, y] = toPage(pg, e);
   pg.svg.setPointerCapture(e.pointerId);
-  if (tool === "select") {
+  if (erase || tool === "eraser") {
+    snapshot(pi); drag = { kind: "erase", pi, n: 0 }; eraseAt(pi, x, y);
+  } else if (tool === "select") {
     const hit = hitTest(pi, x, y, tolUnits(pg));
     if (hit) {
       if (e.shiftKey && sel.page === pi && sel.ids.has(hit.id)) { sel.ids.delete(hit.id); renderSelection(); return; }
@@ -691,8 +723,6 @@ function onDown(pi, e) {
       drag = { kind: "box", pi, x, y, rect: el("rect", { style: "fill:var(--sel);stroke:var(--accent)", "fill-opacity": .25,
                "vector-effect": "non-scaling-stroke" }, pg.gUi) };
     }
-  } else if (tool === "eraser") {
-    snapshot(pi); drag = { kind: "erase", pi, n: 0 }; eraseAt(pi, x, y);
   } else {
     const p = e.pointerType === "mouse" ? 0.5 : (e.pressure || 0.5);
     const s = { id: crypto.randomUUID(), tool, color, alpha: tool === "highlighter" ? 0.57 : 1,
@@ -700,9 +730,14 @@ function onDown(pi, e) {
     drag = { kind: "draw", pi, s, live: liveStart(pg, s) };
     liveAdd(drag);
   }
+  if (drag) Object.assign(drag, { id: e.pointerId, pen: e.pointerType === "pen", touch: e.pointerType === "touch",
+                                  cx: e.clientX, cy: e.clientY });
 }
 function onMove(pi, e) {
-  if (!drag || drag.pi !== pi) return;
+  if (e.pointerType === "pen") penLast = performance.now();  // hovering counts: the hand is on the screen
+  if (touches.has(e.pointerId)) return touchMove(e);
+  if (!drag || drag.pi !== pi || drag.id !== e.pointerId) return;
+  drag.cx = e.clientX; drag.cy = e.clientY;
   const pg = pages[pi], [x, y] = toPage(pg, e);
   if (drag.kind === "move") {
     drag.dx = x - drag.x; drag.dy = y - drag.y; renderSelection(drag.dx, drag.dy);
@@ -728,7 +763,9 @@ function onMove(pi, e) {
   }
 }
 function onUp(pi, e) {
-  if (!drag || drag.pi !== pi) return;
+  if (e.pointerType === "pen") penLast = performance.now();
+  if (touches.has(e.pointerId)) return touchUp(e);
+  if (!drag || drag.pi !== pi || drag.id !== e.pointerId) return;
   const d = drag; drag = null;
   if (d.kind === "move") {
     renderSelection();
@@ -757,6 +794,84 @@ function eraseAt(pi, x, y) {
   drag.n++;
   for (const e of pages[pi].div.querySelectorAll(`[data-id="${hit.id}"]`)) e.remove();
 }
+
+// ---------- touch: one finger scrolls with momentum, two pinch-zoom, a tap selects ----------
+const touches = new Map();  // navigating fingers: pointerId -> { x, y, pi } in client px
+let gesture = null, fling = 0, scrollRest = { x: 0, y: 0 };
+function touchNavigates(pi, e) {
+  if (tool !== "select") return penSeen;
+  const [x, y] = toPage(pages[pi], e), hit = hitTest(pi, x, y, tolUnits(pages[pi]));
+  return !(hit && sel.page === pi && sel.ids.has(hit.id));  // a finger on the selection drags it
+}
+function scrollByExact(dx, dy) {  // whole pixels, carrying the fractions so slow drags don't stall
+  scrollRest.x += dx; scrollRest.y += dy;
+  const x = Math.trunc(scrollRest.x), y = Math.trunc(scrollRest.y);
+  scrollRest.x -= x; scrollRest.y -= y;
+  if (x || y) scrollBy(x, y);
+}
+const midpoint = (a, b) => b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : { x: a.x, y: a.y };
+function touchDown(pi, id, x, y) {
+  pages[pi].svg.setPointerCapture(id);
+  touches.set(id, { x, y, pi });
+  if (!gesture) gesture = { sx: scrollX, sy: scrollY, t0: performance.now(), x, y, moved: false };
+  touchRestart();
+}
+function touchRestart() {  // the fingers changed: carry on from where they are now
+  const [a, b] = touches.values(), m = midpoint(a, b), g = gesture;
+  if (b) {
+    g.moved = true;
+    if (!pinch) pinchPreview(1, m.x, m.y);
+    g.pinch = { d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, k0: pinch.k };
+  } else g.pinch = null;
+  g.last = m; g.samples = [{ t: performance.now(), ...m }];
+}
+function touchMove(e) {
+  const g = gesture, t = touches.get(e.pointerId);
+  t.x = e.clientX; t.y = e.clientY;
+  const [a, b] = touches.values(), m = midpoint(a, b);
+  if (g.pinch) return pinchPreview(g.pinch.k0 * Math.hypot(a.x - b.x, a.y - b.y) / g.pinch.d0, m.x, m.y, m.x, m.y);
+  if (!g.moved && Math.hypot(m.x - g.x, m.y - g.y) < 8) return;  // a tap may wobble a little
+  g.moved = true;
+  scrollByExact(g.last.x - m.x, g.last.y - m.y);
+  g.last = m;
+  const now = performance.now();
+  g.samples.push({ t: now, ...m });
+  while (g.samples.length > 2 && now - g.samples[0].t > 100) g.samples.shift();
+}
+function touchUp(e) {
+  const g = gesture, t = touches.get(e.pointerId);
+  touches.delete(e.pointerId);
+  if (g.pinch && touches.size < 2) pinchEnd();
+  if (touches.size) return touchRestart();
+  gesture = null;
+  if (e.type === "pointercancel") return;
+  const now = performance.now();
+  if (!g.moved) { if (now - g.t0 < 400) touchTap(t.pi, e); return; }
+  const s = g.samples, f = s[0], l = s[s.length - 1];
+  if (now - l.t < 50 && l.t > f.t) startFling((l.x - f.x) / (l.t - f.t), (l.y - f.y) / (l.t - f.t));
+}
+function touchTap(pi, e) {
+  if (tool !== "select") return;
+  const pg = pages[pi], [x, y] = toPage(pg, e), hit = hitTest(pi, x, y, 2 * tolUnits(pg));  // fingers are blunt
+  select(pi, hit ? [hit.id] : []);
+}
+function abortTouch() {  // the pen landed: the touch so far was a palm, so undo its scrolling and zooming
+  if (!gesture) return;
+  const g = gesture; gesture = null; touches.clear();
+  if (pinch) { pinchStop(); $("#zlabel").textContent = zoomLabel(); }
+  scrollTo(g.sx, g.sy);
+}
+function startFling(vx, vy) {  // px per ms, slowing down like a native scroll
+  let prev = performance.now();
+  const step = (now) => {
+    const dt = Math.min(32, now - prev); prev = now;
+    scrollByExact(-vx * dt, -vy * dt);
+    const f = Math.pow(0.995, dt); vx *= f; vy *= f;
+    fling = Math.hypot(vx, vy) > 0.03 ? requestAnimationFrame(step) : 0;
+  };
+  fling = requestAnimationFrame(step);
+}
+function stopFling() { cancelAnimationFrame(fling); fling = 0; }
 
 // ---------- ui ----------
 function setTool(t) {
@@ -1004,37 +1119,46 @@ function setZoom(z, cx = innerWidth / 2, cy = innerHeight / 2, anchor = null) {
   const r = a.pg.div.getBoundingClientRect();  // forces the new layout
   scrollBy(r.left + a.fx * r.width - a.cx, r.top + a.fy * r.height - a.cy);
 }
-// pinch / ctrl+wheel: scale the view with a cheap CSS transform while the gesture runs,
-// re-layout once ~150 ms after the last event
+// pinch (touch or trackpad) / ctrl+wheel: scale the view with a cheap CSS transform while the gesture
+// runs, then lay out once in pinchEnd. Zoom k is relative to the current layout; the page point first
+// under (cx, cy) follows the fingers' midpoint (tx, ty), or stays put for a trackpad.
 let pinch = null;
-function onPinch(e) {
-  e.preventDefault();
+function pinchPreview(k, cx, cy, tx, ty) {
   const root = $("#pages");
   if (!pinch) {
     const r = root.getBoundingClientRect(), cs = getComputedStyle(root);
-    pinch = { k: 1, a: anchorAt(e.clientX, e.clientY), ox: e.clientX - r.left, oy: e.clientY - r.top, t: 0,
+    pinch = { k: 1, a: anchorAt(cx, cy), ox: cx - r.left, oy: cy - r.top, t: 0,
               pl: parseFloat(cs.paddingLeft) || 0, pr: parseFloat(cs.paddingRight) || 0 };
     root.style.transformOrigin = `${pinch.ox}px ${pinch.oy}px`;
     root.classList.add("pinching");
   }
-  const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-  pinch.k = clampZoom(zoom * pinch.k * Math.exp(-dy * 0.01)) / zoom;
+  pinch.k = clampZoom(zoom * k) / zoom;
+  pinch.tx = tx ?? pinch.a.cx; pinch.ty = ty ?? pinch.a.cy;
   // where the real layout will put the anchor: a page narrower than the window is centred, and the
   // scroll position cannot pass the document edges. Slide the preview there now, not on release.
   const W = zoom * pinch.k, cw = document.documentElement.clientWidth, inner = cw - pinch.pl - pinch.pr;
   const pageLeft = W <= inner ? pinch.pl + (inner - W) / 2 : pinch.pl;
   const docX = pageLeft + pinch.a.fx * W, docW = Math.max(cw, W + pinch.pl + pinch.pr);
-  const sx = Math.max(0, Math.min(docW - cw, docX - pinch.a.cx));
-  root.style.transform = `translateX(${(docX - sx - pinch.a.cx).toFixed(1)}px) scale(${pinch.k})`;
+  const sx = Math.max(0, Math.min(docW - cw, docX - pinch.tx));
+  root.style.transform = `translate(${(docX - sx - pinch.a.cx).toFixed(1)}px, ${(pinch.ty - pinch.a.cy).toFixed(1)}px) scale(${pinch.k})`;
   $("#zlabel").textContent = Math.round(zoom * pinch.k / 9) + "%";
-  clearTimeout(pinch.t);
-  pinch.t = setTimeout(() => {
-    const p = pinch; pinch = null;
-    root.style.transform = ""; root.classList.remove("pinching");
-    const [z, mode] = snapZoom(zoom * p.k);
-    zoomMode = mode; document.body.classList.toggle("fitw", mode === "width"); document.body.classList.toggle("fitp", mode === "page");
-    setZoom(z, p.a.cx, p.a.cy, p.a);
-  }, 150);
+}
+function pinchStop() {
+  const p = pinch; pinch = null; clearTimeout(p.t);
+  const root = $("#pages"); root.style.transform = ""; root.classList.remove("pinching");
+  return p;
+}
+function pinchEnd() {
+  const p = pinchStop();
+  const [z, mode] = snapZoom(zoom * p.k);
+  zoomMode = mode; document.body.classList.toggle("fitw", mode === "width"); document.body.classList.toggle("fitp", mode === "page");
+  setZoom(z, p.tx, p.ty, { ...p.a, cx: p.tx, cy: p.ty });
+}
+function onPinch(e) {
+  e.preventDefault(); stopFling();
+  const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+  pinchPreview((pinch ? pinch.k : 1) * Math.exp(-dy * 0.01), e.clientX, e.clientY);
+  clearTimeout(pinch.t); pinch.t = setTimeout(pinchEnd, 150);
 }
 async function save() {
   const r = await fetch("ink", { method: "POST", body: JSON.stringify(INK) });
@@ -1201,6 +1325,15 @@ $("#setbtn").onclick = (e) => {
     status(markerHidesPaper() ? "marker hides paper dots" : "paper dots show through the marker");
   };
   m.appendChild(b);
+  const f = document.createElement("button");
+  f.innerHTML = `<span>${penSeen ? "✓ " : ""}Only the pen draws</span><kbd>this device</kbd>`;
+  f.title = "On: fingers scroll and zoom, and a resting palm is ignored. Turns on by itself the first time you use a pen.";
+  f.onclick = () => {
+    m.classList.remove("open");
+    setPenSeen(!penSeen);
+    status(penSeen ? "only the pen draws; fingers scroll and zoom" : "fingers draw with the drawing tools");
+  };
+  m.appendChild(f);
   m.classList.add("open");
   placePop(m, r);
 };
@@ -1297,8 +1430,13 @@ $("#dockpin").onclick = () => {
 };
 addEventListener("resize", () => layoutPanels());
 
-addEventListener("wheel", e => { if (e.ctrlKey) onPinch(e); },
+addEventListener("wheel", e => { stopFling(); if (e.ctrlKey) onPinch(e); },
                  { passive: false });
+// a pen's barrel button can arrive as a right-click; a long press with a finger as a context menu
+addEventListener("contextmenu", e => {
+  if (e.target.closest(".page") && (e.pointerType === "pen" || e.pointerType === "touch" || performance.now() - penLast < PALM_MS))
+    e.preventDefault();
+});
 addEventListener("keydown", e => {
   if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
