@@ -1,0 +1,13 @@
+# Formats and fixes staged files before each commit, then re-stages the fixes.
+# Install once per clone: uv run lefthook install
+pre-commit:
+  parallel: false
+  commands:
+    ruff-format:
+      glob: "*.py"
+      run: uv run ruff format {staged_files}
+      stage_fixed: true
+    ruff-check:
+      glob: "*.py"
+      run: uv run ruff check --fix {staged_files}
+      stage_fixed: true
