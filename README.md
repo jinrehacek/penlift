@@ -52,7 +52,18 @@ penlift export note.sdocx --pages 56-63
 
 The first run writes `note.ink.json` (the strokes) and `note.bg.pdf` (the document) next to the `.sdocx`. Later runs reuse `note.ink.json`, so edits carry into every export. Delete it to start over from the `.sdocx`.
 
-Requires Python 3, `pikepdf`, `pycairo`, NumPy, Pillow and poppler (`pdftocairo`, `pdftotext`).
+Requires [uv](https://docs.astral.sh/uv/), poppler (`pdftocairo`, `pdftotext`) and the cairo headers, because pycairo has no Linux wheels and uv compiles it. On Debian or Ubuntu, install them with `sudo apt install poppler-utils libcairo2-dev pkg-config`. Then run `uv sync` once and start commands with `uv run`, for example `uv run ./penlift serve`.
+
+## Development
+
+```sh
+uv sync                    # install dependencies from uv.lock
+uv run lefthook install    # format and lint staged Python files on every commit
+uv run poe check           # what CI runs: formatting, lint, types, tests with coverage, workflow checks
+uv run poe                 # list the other tasks
+```
+
+Every pull request runs the same checks in GitHub Actions, plus a dependency audit, CodeQL and a Docker build with a smoke test. Pushes to `main` publish `ghcr.io/jinrehacek/penlift:edge`, and `v*` tags publish versioned and `:stable` images for amd64 and arm64.
 
 ## Editor
 
@@ -79,7 +90,7 @@ The magnet button sets text snap. **Straight lines** snaps highlights that cover
 
 ## Scripting
 
-From the repository root, start Python with `PYTHONPATH=src python3` to import the ink helpers.
+From the repository root, start Python with `PYTHONPATH=src uv run python` to import the ink helpers.
 
 ```python
 import ink
