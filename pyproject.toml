@@ -24,6 +24,7 @@ dev = [
     "pytest-cov>=7.1.0",
     "ruff>=0.17.6",
     "ty>=1.2.0",
+    "zizmor>=1.33.1",
 ]
 
 [tool.ruff]
@@ -61,4 +62,5 @@ lint = { shell = "ruff format --check . && ruff check .", help = "Check formatti
 types = { cmd = "ty check", help = "Type-check Python" }
 test = { cmd = "pytest --cov --cov-report=term-missing", help = "Run tests with coverage" }
 audit = { shell = "uv export --frozen --no-dev --no-emit-project --format requirements-txt | pip-audit --strict --disable-pip --requirement /dev/stdin", help = "Check dependencies for known vulnerabilities" }
-check = { sequence = ["lint", "types", "test"], help = "Everything CI runs on code" }
+workflows = { cmd = "zizmor --offline .github", help = "Check GitHub workflows for security problems" }
+check = { sequence = ["lint", "types", "test", "workflows"], help = "Everything CI runs on code" }
