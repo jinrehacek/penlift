@@ -260,6 +260,19 @@ def test_worker_rejects_missing_token_and_paths_outside_notes(listen, tmp_path, 
         )
 
 
+def test_abandoned_job_dirs_are_swept(tmp_path, monkeypatch):
+    monkeypatch.setenv("PENLIFT_WORKER_WALL_SECONDS", "10")
+    jobs = tmp_path / "jobs"
+    old, fresh = jobs / ("a" * 32), jobs / ("b" * 32)
+    for d in (old, fresh):
+        d.mkdir(parents=True)
+        (d / "page.png").write_bytes(b"x")
+    os.utime(old, (time.time() - 60, time.time() - 60))
+    worker.LocalWorker(tmp_path, tmp_path)._sweep(jobs)
+    assert not old.exists()
+    assert (fresh / "page.png").exists()  # a client may still be reading it
+
+
 def test_landlock_restricts_files(tmp_path):
     note = tmp_path / "note"
     output = tmp_path / "output"

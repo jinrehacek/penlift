@@ -60,6 +60,7 @@ Compose runs the web app and worker from the same image. The worker runs as UID 
 | `PENLIFT_WORKER_MEMORY_BYTES` | Address space per task, 2 GiB by default. |
 | `PENLIFT_WORKER_CPU_SECONDS` | CPU time per process, 60 seconds by default. |
 | `PENLIFT_WORKER_WALL_SECONDS` | Elapsed time per task, 120 seconds by default. Set it on both services when using HTTP. |
+| `PENLIFT_WORKER_THREADS` | Tasks the worker service runs at once, 8 by default to match the web server's threads. |
 | `PENLIFT_WORKER_FILE_BYTES` | Maximum size of each file the task writes, 1 GiB by default. |
 | `PENLIFT_WORKER_JSON_BYTES` | Maximum size of each JSON output, 32 MiB by default. Set it on both services when using HTTP. |
 | `PENLIFT_SDOCX_MAX_BYTES` | Maximum total uncompressed archive size, 1 GiB by default. |

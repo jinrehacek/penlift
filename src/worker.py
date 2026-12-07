@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.parse
 import uuid
 from pathlib import Path
@@ -146,6 +147,7 @@ class LocalWorker:
         note = _note_path(self.root, nid, op, args)
         jobs = self.cache / "jobs"
         jobs.mkdir(parents=True, exist_ok=True)
+        self._sweep(jobs)
         output = jobs / uuid.uuid4().hex
         output.mkdir(mode=0o700)
         try:
@@ -155,6 +157,14 @@ class LocalWorker:
             shutil.rmtree(output, ignore_errors=True)
             raise
         return output
+
+    def _sweep(self, jobs):
+        """Remove staging dirs whose client gave up: a timed-out request never learns its dir's name."""
+        cutoff = time.time() - 2 * self.wall_seconds
+        for entry in os.scandir(jobs):
+            with contextlib.suppress(OSError):
+                if entry.is_dir(follow_symlinks=False) and entry.stat(follow_symlinks=False).st_mtime < cutoff:
+                    shutil.rmtree(entry.path, ignore_errors=True)
 
     def _run(self, op, note, output, args):
         programs = {"page": ["pdftocairo"], "import": ["pdftocairo"], "lines": ["pdftotext"]}
@@ -312,7 +322,8 @@ def make_server(data, host="127.0.0.1", port=8766):
         application(backend, os.environ.get("PENLIFT_WORKER_TOKEN")),
         host=host,
         port=port,
-        threads=2,
+        # as many as the web server's threads, so no request waits in this queue past its HTTP timeout
+        threads=limit("WORKER_THREADS", 8),
         max_request_body_size=4096,
         ident="penlift-worker",
     )
