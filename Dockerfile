@@ -21,7 +21,7 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv
 COPY penlift ./
-COPY src/*.py ./src/
+COPY src/ ./src/
 COPY web/ ./web/
 ENV PATH=/app/.venv/bin:$PATH PENLIFT_DATA=/data PYTHONUNBUFFERED=1
 VOLUME /data

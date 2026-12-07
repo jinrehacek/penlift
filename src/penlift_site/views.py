@@ -1,0 +1,290 @@
+"""Every page and API route. The library and the server password come from the WSGI environ (see serve.py)."""
+
+import functools
+import json
+import os
+import urllib.parse
+import zipfile
+
+from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
+from django.views.decorators.csrf import ensure_csrf_cookie
+from django.views.decorators.http import require_GET, require_POST
+
+import outline
+import snap as snapmod
+from library import DPIS, MAX_UPLOAD
+
+WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "web")
+
+
+def library(request):
+    return request.META["penlift.library"]
+
+
+def read_file(name):
+    with open(os.path.join(WEB_DIR, name), "rb") as f:
+        return f.read()
+
+
+def send(body, ctype, headers=None):
+    return HttpResponse(body, content_type=ctype, headers=headers)
+
+
+def json_response(obj, status=200):
+    return JsonResponse(obj, status=status, safe=False)
+
+
+def not_found(request=None, exception=None, error=None):
+    return json_response({"error": error} if error else {}, 404)
+
+
+def csrf_failure(request, reason=""):
+    return json_response({"error": "cross-site request refused"}, 403)
+
+
+def body_json(request, default=None):
+    if not request.body and default is not None:
+        return default
+    return json.loads(request.body)
+
+
+def post_api(view):
+    """POST only; bad input becomes a 400 with the reason, oversized bodies a 413."""
+
+    @functools.wraps(view)
+    @require_POST
+    def wrapped(request, *args, **kwargs):
+        if int(request.META.get("CONTENT_LENGTH") or 0) > MAX_UPLOAD:
+            return json_response({"error": "file too large"}, 413)
+        try:
+            return view(request, *args, **kwargs)
+        except (ValueError, KeyError, TypeError, IndexError, zipfile.BadZipFile) as e:
+            return json_response({"error": str(e)}, 400)
+
+    return wrapped
+
+
+def with_note(view):
+    """Looks up the note in the URL, or answers 404."""
+
+    @functools.wraps(view)
+    def wrapped(request, nid, *args, **kwargs):
+        note = library(request).get(nid)
+        if note is None:
+            return not_found(error="no such note")
+        return view(request, note, *args, **kwargs)
+
+    return wrapped
+
+
+def library_only(view):
+    """Routes that make no sense for `penlift edit`, which has one note and no library folder."""
+
+    @functools.wraps(view)
+    def wrapped(request, *args, **kwargs):
+        if not library(request).data:
+            return not_found()
+        return view(request, *args, **kwargs)
+
+    return wrapped
+
+
+# ---------------- app shell ----------------
+@require_GET
+@ensure_csrf_cookie
+def index(request):
+    lib = library(request)
+    if lib.single:
+        return HttpResponseRedirect(f"/n/{lib.single}/")
+    return send(read_file("library.html"), "text/html; charset=utf-8")
+
+
+@require_GET
+def icon_svg(request):
+    return send(read_file("icon.svg"), "image/svg+xml")
+
+
+@require_GET
+def icon_png(request, name):
+    return send(read_file(name), "image/png", {"Cache-Control": "max-age=604800"})
+
+
+@require_GET
+def manifest(request):
+    return send(read_file("manifest.webmanifest"), "application/manifest+json")
+
+
+@require_GET
+def service_worker(request):
+    return send(read_file("sw.js"), "text/javascript", {"Service-Worker-Allowed": "/"})
+
+
+# ---------------- library ----------------
+@require_GET
+@library_only
+def notes(request):
+    return json_response(library(request).listing())
+
+
+@require_GET
+@library_only
+def thumb(request, nid):
+    try:
+        with open(os.path.join(library(request).note_dir(nid), "thumb.png"), "rb") as f:
+            return send(f.read(), "image/png", {"Cache-Control": "max-age=86400"})
+    except OSError:
+        return not_found()
+
+
+@post_api
+@library_only
+def upload(request):
+    name = urllib.parse.unquote(request.headers.get("X-Filename", "upload.sdocx"))
+    return json_response({"id": library(request).upload(os.path.basename(name), request.body)})
+
+
+@post_api
+@library_only
+@with_note
+def rename(request, note):
+    library(request).rename(note.id, body_json(request)["name"])
+    return json_response({"ok": True})
+
+
+@post_api
+@library_only
+@with_note
+def delete(request, note):
+    library(request).trash(note.id)
+    return json_response({"ok": True})
+
+
+def settings(request):
+    lib = library(request)
+    if request.method == "GET":
+        return json_response(lib.settings())
+    return save_settings(request)
+
+
+@post_api
+def save_settings(request):
+    library(request).save_settings(body_json(request))
+    return json_response({"ok": True})
+
+
+# ---------------- one note ----------------
+@require_GET
+@ensure_csrf_cookie
+@with_note
+def editor(request, note):
+    return send(read_file("editor.html"), "text/html; charset=utf-8")
+
+
+def ink(request, nid):
+    return save_ink(request, nid) if request.method == "POST" else get_ink(request, nid)
+
+
+@require_GET
+@with_note
+def get_ink(request, note):
+    meta = {"name": note.name, "sizes": note.sizes, "library": note.library}
+    return json_response({"meta": meta, "ink": note.ink})
+
+
+@post_api
+@with_note
+def save_ink(request, note):
+    note.save(body_json(request))
+    return json_response({"saved": True})
+
+
+@require_GET
+@with_note
+def textbox(request, note):
+    """The text column as fractions of the page width: median over pages of the outermost words."""
+    x0s, x1s = [], []
+    for pw, lines in note.lines():
+        ws = [w for words in lines for w in words]
+        if len(ws) >= 20:
+            x0s.append(min(w[0] for w in ws) / pw)
+            x1s.append(max(w[2] for w in ws) / pw)
+    if not x0s:
+        return json_response({"x0": 0, "x1": 1})
+    x0s.sort()
+    x1s.sort()
+    return json_response({"x0": x0s[len(x0s) // 2], "x1": x1s[len(x1s) // 2]})
+
+
+@require_GET
+@with_note
+def chapters(request, note):
+    chs = outline.cached(note.bg)
+    pub = outline.public(chs)
+    for c in pub:
+        c["path"] = outline.path(chs[c["index"]])
+    return json_response(pub)
+
+
+@require_GET
+@with_note
+def page_image(request, note, page):
+    page = int(page)
+    try:
+        dpi = int(request.GET.get("dpi", DPIS[0]))
+    except ValueError:
+        dpi = -1
+    if not (0 <= page < len(note.sizes) and dpi in DPIS):
+        return not_found()
+    with open(note.page_png(page, dpi), "rb") as f:
+        return send(f.read(), "image/png")
+
+
+@require_GET
+@with_note
+def export_file(request, note, name):
+    base = os.path.realpath(note.export_dir)
+    path = os.path.realpath(os.path.join(base, name))
+    # only files directly inside the export folder: no ../, no subfolders, no symlinks out
+    if not path.startswith(base + os.sep) or os.path.dirname(path) != base or not os.path.isfile(path):
+        return not_found()
+    with open(path, "rb") as f:
+        cd = "attachment; filename*=UTF-8''" + urllib.parse.quote(name)
+        return send(f.read(), "application/pdf", {"Content-Disposition": cd})
+
+
+@post_api
+@with_note
+def snap(request, note, mode):
+    ink = body_json(request)  # the editor's current (possibly unsaved) state
+    if mode == "snap":
+        ink, done, total = snapmod.snap(ink, note.bg, request.GET.get("mode", "lines"))
+        msg = "snapped %d of %d highlights" % (done, total)
+    else:
+        ink = snapmod.unsnap(ink)
+        msg = "restored hand-drawn highlights"
+    return json_response({"ink": ink, "msg": msg})
+
+
+@post_api
+@with_note
+def snap_stroke(request, note):
+    req = body_json(request)
+    pw, lines = note.lines()[req["page"]]
+    k = note.ink["page_w"] / pw
+    one = snapmod.snap_stroke(req["stroke"], lines, k)
+    if one:
+        parts = [one]
+    elif req.get("mode") == "smart":
+        parts = snapmod.smart_snap_stroke(req["stroke"], lines, k, snapmod.body_height(lines, k))
+    else:
+        parts = None
+    return json_response({"strokes": parts})
+
+
+@post_api
+@with_note
+def export(request, note):
+    req = body_json(request, default={})
+    out = note.export(req.get("chapter"), library(request).settings().get("markerHidesPaper", True))
+    url = "exports/" + urllib.parse.quote(os.path.basename(out))
+    return json_response({"pdf": out, "name": os.path.basename(out), "url": url, "download": note.library})
