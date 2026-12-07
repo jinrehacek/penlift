@@ -83,10 +83,11 @@ From the repository root, start Python with `PYTHONPATH=src python3` to import t
 
 ```python
 import ink
+
 d = ink.load("note.ink.json")
 ids = [s["id"] for _, s in ink.find(d, page=56, color="#d41111")]
 ink.recolor(d, ids, "#8e24aa")
-ink.move(d, ids, 0, -20)          # page units: the page is 1440 wide, y grows downwards
+ink.move(d, ids, 0, -20)  # page units: the page is 1440 wide, y grows downwards
 ink.delete(d, ids)
 ink.add(d, 56, [(100, 200), (400, 200)], tool="highlighter", color="#fcf519", width=34, alpha=0.6)
 ink.save(d, "note.ink.json")

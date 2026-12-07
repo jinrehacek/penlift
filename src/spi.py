@@ -142,11 +142,7 @@ def predict(mode, left, above, side):
         corner = (left[1] + 2 * left[0] + above[1] + 2) // 4
 
         def smooth(edge):
-            return (
-                [corner]
-                + [(a + 2 * b + c + 2) // 4 for a, b, c in zip(edge, edge[1:], edge[2:])]
-                + [edge[-1]]
-            )
+            return [corner] + [(a + 2 * b + c + 2) // 4 for a, b, c in zip(edge, edge[1:], edge[2:])] + [edge[-1]]
 
         left, above = smooth(left), smooth(above)
     y, x = np.ogrid[:n, :n]
@@ -417,9 +413,7 @@ def decode(data):
                             t = b + diff // 2
                             e = a - t
                             transformed = (t + e // 2, e + 256, diff + 256)
-                            lum, e, diff = [
-                                intra(bits, v.tolist(), grid[i], q, i) for i, v in enumerate(transformed)
-                            ]
+                            lum, e, diff = [intra(bits, v.tolist(), grid[i], q, i) for i, v in enumerate(transformed)]
                             e -= 256
                             diff -= 256
                             t = lum - e // 2

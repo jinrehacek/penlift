@@ -10,6 +10,7 @@
 The first run on note.sdocx writes note.ink.json next to it; later runs reuse that file, so
 edits made in the editor (or by script) carry into every export.
 """
+
 import argparse
 import os
 import sys
@@ -27,6 +28,7 @@ def slug(title):
 def chapter_out(path, chapter):
     """note - Parent - Chapter.pdf (the parent keeps the 11 "Homework" sections apart)."""
     import outline
+
     parts = outline.path(chapter).split(" / ")[-2:]
     return inkmod.stem(path) + " - " + " - ".join(slug(p) for p in parts) + ".pdf"
 
@@ -39,7 +41,9 @@ def ink_path(src):
 
 
 def main():
-    ap = argparse.ArgumentParser(prog="penlift", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        prog="penlift", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     sub = ap.add_subparsers(dest="cmd", required=True)
     e = sub.add_parser("export")
     e.add_argument("src")
@@ -47,8 +51,11 @@ def main():
     e.add_argument("--snap", action="store_true", help="snap straight highlights to text lines")
     e.add_argument("--chapter", help="export one chapter: a (part of a) bookmark title")
     e.add_argument("--pages", help="export a page range, e.g. 30-41 (1-based, inclusive)")
-    e.add_argument("--dots-over-marker", action="store_true",
-                   help="Samsung's look: the paper's dots or lines show through highlights")
+    e.add_argument(
+        "--dots-over-marker",
+        action="store_true",
+        help="Samsung's look: the paper's dots or lines show through highlights",
+    )
     ch = sub.add_parser("chapters")
     ch.add_argument("src")
     sv = sub.add_parser("serve", help="note library in the browser (upload, open, export)")
@@ -68,6 +75,7 @@ def main():
         print(inkmod.extract(a.src))
     elif a.cmd == "chapters":
         import outline
+
         path = ink_path(a.src)
         ink = inkmod.load(path)
         for c in outline.cached(inkmod.background_path(path, ink)):
@@ -75,10 +83,12 @@ def main():
             print("%s%s  (p. %d-%d, %d strokes)" % ("  " * c["level"], c["title"], c["page"] + 1, c["end"], n))
     elif a.cmd == "export":
         import render
+
         path = ink_path(a.src)
         out = a.out or inkmod.stem(path) + (".snapped" if a.snap else "") + ".pdf"
         if a.snap:
             import snap
+
             ink = inkmod.load(path)
             res, done, total = snap.snap(ink, inkmod.background_path(path, ink))
             tmp = inkmod.stem(path) + ".snapped.ink.json"
@@ -88,11 +98,18 @@ def main():
         pages = chapter = None
         if a.chapter:
             import outline
+
             ink = inkmod.load(path)
             hits = outline.find(outline.cached(inkmod.background_path(path, ink)), a.chapter)
             if len(hits) != 1:
-                sys.exit("chapter %r matches %d bookmarks%s\nnarrow it with a path, e.g. --chapter \"Linear codes/Homework\"" % (
-                         a.chapter, len(hits), "".join("\n  %s  (p. %d)" % (outline.path(h), h["page"] + 1) for h in hits[:20])))
+                sys.exit(
+                    'chapter %r matches %d bookmarks%s\nnarrow it with a path, e.g. --chapter "Linear codes/Homework"'
+                    % (
+                        a.chapter,
+                        len(hits),
+                        "".join("\n  %s  (p. %d)" % (outline.path(h), h["page"] + 1) for h in hits[:20]),
+                    )
+                )
             chapter = hits[0]
             pages = list(range(chapter["page"], chapter["end"]))
             if not a.out:
@@ -106,11 +123,16 @@ def main():
         print(out)
     elif a.cmd == "edit":
         import serve
+
         serve.main([ink_path(a.src), "--port", str(a.port)] + (["--no-open"] if a.no_open else []))
     elif a.cmd == "serve":
         import serve
-        serve.main((["--data", a.data] if a.data else []) + ["--host", a.host, "--port", str(a.port)]
-                   + (["--no-open"] if a.no_open else []))
+
+        serve.main(
+            (["--data", a.data] if a.data else [])
+            + ["--host", a.host, "--port", str(a.port)]
+            + (["--no-open"] if a.no_open else [])
+        )
 
 
 if __name__ == "__main__":

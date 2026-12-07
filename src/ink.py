@@ -17,6 +17,7 @@ Script helpers (all take the loaded dict):
   delete(ink, ids) / move(ink, ids, dx, dy) / recolor(ink, ids, "#rrggbb")
   add(ink, page_index, pts, tool="pen", color="#001176", width=6.8, alpha=1.0)
 """
+
 import io
 import json
 import math
@@ -58,8 +59,9 @@ def extract(src, out=None):
                 "pts": [[round(x, 2), round(y, 2), round(p, 3)] for (x, y), p in zip(st.points, st.pressure)],
             }
             if a == 1 and st.width > 0:  # Samsung's fountain pen: its own width at every point
-                ws = fountain.widths(st.points, st.pressure, st.tilt, st.times, st.width, st.tolerance,
-                                     st.tool_type == 2)
+                ws = fountain.widths(
+                    st.points, st.pressure, st.tilt, st.times, st.width, st.tolerance, st.tool_type == 2
+                )
                 s["wf"] = [round(w / st.width, 3) for w in ws]
             strokes.append(s)
         paper = paper_color(note.pages[i]) if i < len(note.pages) else None
@@ -154,8 +156,14 @@ def _write_background(note, bg):
 
 def _paper_page(pdf, pg, pt):
     w, h = (pg.w or PAGE_W) * pt, (pg.h or PAGE_W * 1.414) * pt
-    return pikepdf.Page(pikepdf.Dictionary(Type=pikepdf.Name.Page, MediaBox=[0, 0, w, h],
-                                           Resources=pikepdf.Dictionary(), Contents=pdf.make_stream(_paper(pg, pt, h))))
+    return pikepdf.Page(
+        pikepdf.Dictionary(
+            Type=pikepdf.Name.Page,
+            MediaBox=[0, 0, w, h],
+            Resources=pikepdf.Dictionary(),
+            Contents=pdf.make_stream(_paper(pg, pt, h)),
+        )
+    )
 
 
 def from_pdf(src, out_base):
@@ -172,10 +180,10 @@ def from_pdf(src, out_base):
 
 def _stroke_id(st):
     # the object UUID sits shortly before the stroke record
-    d = bytes(st.data[max(0, st.start - 1200): st.start])
+    d = bytes(st.data[max(0, st.start - 1200) : st.start])
     i = d.rfind(b"\x24\x00")
     while i >= 0:
-        cand = d[i + 2: i + 38]
+        cand = d[i + 2 : i + 38]
         if len(cand) == 36 and cand.count(b"-") == 4:
             return cand.decode()
         i = d.rfind(b"\x24\x00", 0, i)
@@ -242,7 +250,13 @@ def recolor(ink, ids, color, alpha=None):
 
 
 def add(ink, page, pts, tool="pen", color="#001176", width=6.8, alpha=1.0):
-    s = {"id": str(uuid.uuid4()), "tool": tool, "color": color.lower(), "alpha": alpha, "width": width,
-         "pts": [[x, y, (q[0] if q else 0.5)] for x, y, *q in pts]}
+    s = {
+        "id": str(uuid.uuid4()),
+        "tool": tool,
+        "color": color.lower(),
+        "alpha": alpha,
+        "width": width,
+        "pts": [[x, y, (q[0] if q else 0.5)] for x, y, *q in pts],
+    }
     ink["pages"][page]["strokes"].append(s)
     return s["id"]

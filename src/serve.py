@@ -12,6 +12,7 @@ Library layout (DIR, default ~/.local/share/penlift):
 
 Set PENLIFT_PASSWORD to require HTTP Basic auth (any user name).
 """
+
 import argparse
 import base64
 import hashlib
@@ -75,8 +76,23 @@ class Note:
                 lock = self.locks.setdefault(out, threading.Lock())
             with lock:  # one render per image; different pages render in parallel
                 if not os.path.exists(out):
-                    subprocess.run(["pdftocairo", "-png", "-transp", "-r", str(dpi), "-singlefile", "-f", str(i + 1),
-                                    "-l", str(i + 1), self.bg, out[:-4]], check=True)
+                    subprocess.run(
+                        [
+                            "pdftocairo",
+                            "-png",
+                            "-transp",
+                            "-r",
+                            str(dpi),
+                            "-singlefile",
+                            "-f",
+                            str(i + 1),
+                            "-l",
+                            str(i + 1),
+                            self.bg,
+                            out[:-4],
+                        ],
+                        check=True,
+                    )
         return out
 
     def save(self, ink):
@@ -125,11 +141,16 @@ class Library:
     def get(self, nid):
         with self.lock:
             if nid not in self.notes:
-                if self.data is None or not re.fullmatch(r"[A-Za-z0-9_-]+", nid) or not os.path.isdir(self.note_dir(nid)):
+                if (
+                    self.data is None
+                    or not re.fullmatch(r"[A-Za-z0-9_-]+", nid)
+                    or not os.path.isdir(self.note_dir(nid))
+                ):
                     return None
                 d = self.note_dir(nid)
-                self.notes[nid] = Note(nid, os.path.join(d, "note.ink.json"), self.meta(nid)["name"],
-                                       os.path.join(d, "exports"), True)
+                self.notes[nid] = Note(
+                    nid, os.path.join(d, "note.ink.json"), self.meta(nid)["name"], os.path.join(d, "exports"), True
+                )
             return self.notes[nid]
 
     def add_single(self, path):
@@ -171,8 +192,9 @@ class Library:
             info = {"pages": len(ink["pages"]), "strokes": sum(len(p["strokes"]) for p in ink["pages"])}
             first = os.path.join(d, "thumb.pdf")  # page 1 with its ink: handwritten notes have a blank background
             render.main(path, first, [0])
-            subprocess.run(["pdftocairo", "-png", "-singlefile", "-scale-to", "360", first, os.path.join(d, "thumb")],
-                           check=True)
+            subprocess.run(
+                ["pdftocairo", "-png", "-singlefile", "-scale-to", "360", first, os.path.join(d, "thumb")], check=True
+            )
             os.remove(first)
             name = os.path.splitext(os.path.basename(filename))[0]
             name = re.sub(r"_\d{6}_\d{6}( \(\d+\))?$", "", name)  # Samsung's export timestamp, browser " (1)"
@@ -311,7 +333,8 @@ def make_handler(lib, password=None):
                         x1s.append(max(w[2] for w in ws) / pw)
                 if not x0s:
                     return self.json({"x0": 0, "x1": 1})
-                x0s.sort(); x1s.sort()
+                x0s.sort()
+                x1s.sort()
                 return self.json({"x0": x0s[len(x0s) // 2], "x1": x1s[len(x1s) // 2]})
             if rest == "chapters":
                 chs = outline.cached(note.bg)
@@ -334,7 +357,9 @@ def make_handler(lib, password=None):
             if mm:
                 name = urllib.parse.unquote(mm.group(1))
                 path = os.path.join(note.export_dir, name)
-                if os.path.dirname(os.path.abspath(path)) != os.path.abspath(note.export_dir) or not os.path.isfile(path):
+                if os.path.dirname(os.path.abspath(path)) != os.path.abspath(note.export_dir) or not os.path.isfile(
+                    path
+                ):
                     return self.json({}, 404)
                 with open(path, "rb") as f:
                     cd = "attachment; filename*=UTF-8''" + urllib.parse.quote(name)
@@ -392,8 +417,15 @@ def make_handler(lib, password=None):
                 pw, lines = note.lines()[req["page"]]
                 k = note.ink["page_w"] / pw
                 one = snapmod.snap_stroke(req["stroke"], lines, k)
-                parts = [one] if one else (snapmod.smart_snap_stroke(req["stroke"], lines, k, snapmod.body_height(lines, k))
-                                           if req.get("mode") == "smart" else None)
+                parts = (
+                    [one]
+                    if one
+                    else (
+                        snapmod.smart_snap_stroke(req["stroke"], lines, k, snapmod.body_height(lines, k))
+                        if req.get("mode") == "smart"
+                        else None
+                    )
+                )
                 return self.json({"strokes": parts})
             if rest == "export":
                 req = json.loads(body or b"{}")
@@ -410,8 +442,11 @@ def serve(lib, host, port, open_browser, password=None):
     url = "http://%s:%d/" % ("127.0.0.1" if host in ("0.0.0.0", "::") else host, port)
     print("penlift at", url, flush=True)
     if host not in ("127.0.0.1", "localhost", "::1") and not password:
-        print("warning: listening on %s without PENLIFT_PASSWORD; anyone who can reach it can read and change notes"
-              % host, flush=True)
+        print(
+            "warning: listening on %s without PENLIFT_PASSWORD; anyone who can reach it can read and change notes"
+            % host,
+            flush=True,
+        )
     if open_browser:
         webbrowser.open(url)
     srv.serve_forever()
@@ -419,7 +454,8 @@ def serve(lib, host, port, open_browser, password=None):
 
 def default_data():
     return os.environ.get("PENLIFT_DATA") or os.path.join(
-        os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share"), "penlift")
+        os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share"), "penlift"
+    )
 
 
 def main(argv=None):

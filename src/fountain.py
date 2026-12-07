@@ -10,6 +10,7 @@ crates/sdocx/src/ink/fountain.rs); this is an independent Python port of the wid
 only, in float64, without stamp placement. `widths()` returns the stamp diameter at every
 input point. The renderers use these diameters to build a filled vector outline.
 """
+
 import math
 
 REPEAT = 0.82  # stamp spacing, page units
