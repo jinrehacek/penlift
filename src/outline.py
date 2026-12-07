@@ -4,6 +4,7 @@ chapters(pdf) -> [{"title", "level", "page", "y", "end"}] in document order.
 page/end are 0-based (end exclusive): a chapter runs until the next bookmark at the same
 or a higher level. y is the heading's distance from the top of the page as a fraction (or None).
 """
+
 import pikepdf
 
 
@@ -15,7 +16,7 @@ def _named_dests(pdf):
             dests[str(k)] = v
     old = pdf.Root.get("/Dests")
     if old is not None:
-        for k in old.keys():
+        for k in old:
             dests[str(k)[1:]] = old[k]
     return dests
 
@@ -36,6 +37,7 @@ def chapters(path):
     index = {p.objgen: i for i, p in enumerate(pdf.pages)}
     out = []
     with pdf.open_outline() as ol:
+
         def walk(items, level):
             for it in items:
                 d = it.destination
@@ -54,17 +56,18 @@ def chapters(path):
                 if page is not None:
                     out.append({"title": str(it.title).strip(), "level": level, "page": page, "y": y})
                 walk(it.children, level + 1)
+
         walk(ol.root, 0)
     n = len(pdf.pages)
     for i, c in enumerate(out):
-        nxt = next((d["page"] for d in out[i + 1:] if d["level"] <= c["level"]), n)
+        nxt = next((d["page"] for d in out[i + 1 :] if d["level"] <= c["level"]), n)
         # a chapter that starts mid-page shares that page with the next one
         c["end"] = max(c["page"] + 1, nxt + (1 if nxt < n and _starts_mid_page(out, i, nxt) else 0))
     return out
 
 
 def _starts_mid_page(out, i, nxt):
-    nd = next((d for d in out[i + 1:] if d["level"] <= out[i]["level"]), None)
+    nd = next((d for d in out[i + 1 :] if d["level"] <= out[i]["level"]), None)
     return nd is not None and nd["y"] is not None and nd["y"] > 0.15
 
 
@@ -73,6 +76,7 @@ _cache = {}
 
 def cached(path):
     import os
+
     key = (path, os.path.getmtime(path))
     if key not in _cache:
         _cache[key] = chapters(path)
@@ -87,7 +91,7 @@ def chapters_in(c):
     """The chapter itself and every bookmark nested under it."""
     allc = c["_all"]
     out = [c]
-    for d in allc[c["index"] + 1:]:
+    for d in allc[c["index"] + 1 :]:
         if d["level"] <= c["level"]:
             break
         out.append(d)
@@ -128,5 +132,6 @@ def find(chs, query):
 
 if __name__ == "__main__":
     import sys
+
     for c in chapters(sys.argv[1]):
         print("  " * c["level"] + "%s  [p%d-%d]" % (c["title"], c["page"] + 1, c["end"]))

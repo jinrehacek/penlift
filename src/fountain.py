@@ -10,6 +10,8 @@ crates/sdocx/src/ink/fountain.rs); this is an independent Python port of the wid
 only, in float64, without stamp placement. `widths()` returns the stamp diameter at every
 input point. The renderers use these diameters to build a filled vector outline.
 """
+
+import itertools
 import math
 
 REPEAT = 0.82  # stamp spacing, page units
@@ -78,7 +80,7 @@ def _smooth(hist, stylus):
 def _pass(pts, pres, tilts, times, size, tol, stylus, smoothed):
     """One sampling pass. Returns (per-point width or None, width history [(time, raw)])."""
     n = len(pts)
-    lookup = dict(zip((t for t, _ in smoothed[0]), smoothed[1])) if smoothed else None
+    lookup = dict(zip((t for t, _ in smoothed[0]), smoothed[1], strict=False)) if smoothed else None
     hist = []
 
     def width_at(time, raw):
@@ -128,7 +130,7 @@ def _pass(pts, pres, tilts, times, size, tol, stylus, smoothed):
         limited = (width - step if width > target else width + step) if abs(width - target) > step else target
         w = width_at(times[i], max(limited, pressure * 0.7 * size, size / 3))
         L = _quad_len(midpoint, previous, mid)
-        if L == 0 or L < residual:
+        if L == 0 or residual > L:
             tolerance.drop(p)
             continue
         d = residual
@@ -152,7 +154,7 @@ def widths(pts, pres, tilts, times, size, tolerance=0.0, stylus=True):
     sm = _smooth(hist, stylus) if hist else []
     out, _ = _pass(pts, pres, tilts, times, size, tolerance, stylus, (hist, sm))
     known = [i for i, w in enumerate(out) if w is not None]
-    for a, b in zip(known, known[1:]):
+    for a, b in itertools.pairwise(known):
         for j in range(a + 1, b):
             out[j] = out[a] + (out[b] - out[a]) * (j - a) / (b - a)
     return [max(w, 0.2) for w in out]
@@ -162,7 +164,7 @@ def _outline_samples(pts, diameters):
     points = []
     distances = []
     length = 0
-    for (x, y, *_), width in zip(pts, diameters):
+    for (x, y, *_), width in zip(pts, diameters, strict=False):
         radius = width / 2
         if points:
             px, py, previous_radius = points[-1]
@@ -186,13 +188,13 @@ def _outline_samples(pts, diameters):
         while distances[j] < at:
             j += 1
         t = (at - distances[j - 1]) / (distances[j] - distances[j - 1])
-        samples.append(tuple(a + (b - a) * t for a, b in zip(points[j - 1], points[j])))
+        samples.append(tuple(a + (b - a) * t for a, b in zip(points[j - 1], points[j], strict=False)))
     samples.append(points[-1])
 
     # Smooth the center and radius together, keeping the endpoints in place.
     interior = [
-        tuple((a + 2 * b + c) / 4 for a, b, c in zip(prev, curr, nxt))
-        for prev, curr, nxt in zip(samples, samples[1:], samples[2:])
+        tuple((a + 2 * b + c) / 4 for a, b, c in zip(prev, curr, nxt, strict=False))
+        for prev, curr, nxt in zip(samples, samples[1:], samples[2:], strict=False)
     ]
     return [samples[0], *interior, samples[-1]]
 

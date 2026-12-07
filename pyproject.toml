@@ -1,0 +1,70 @@
+[project]
+name = "penlift"
+version = "0.1.0"
+description = "Lift your handwriting out of Samsung Notes: clean PDFs and an ink editor."
+readme = "README.md"
+license = "GPL-3.0-only"
+requires-python = ">=3.13"
+dependencies = [
+    "numpy>=2.5.5",
+    "pikepdf>=10.18.4",
+    "pillow>=13.0.0",
+    "pycairo>=1.29.2",
+]
+
+[tool.uv]
+package = false
+
+[dependency-groups]
+dev = [
+    "lefthook>=2.3.1",
+    "pip-audit>=2.10.1",
+    "poethepoet>=0.49.0",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.6",
+    "ty>=1.2.0",
+    "zizmor>=1.33.1",
+]
+
+[tool.ruff]
+line-length = 120
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "S", "DJ", "RUF"]
+ignore = [
+    "S603",  # subprocess calls without a shell are how we run poppler; the worker sandbox is the defense
+    "S607",  # poppler tools are found on PATH on purpose
+    "UP031",  # printf-style % formatting is fine; rewriting it adds churn, not safety
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+# the per-page drawing closures run inside the same loop iteration that defines them
+"src/render.py" = ["B023"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "tests"]
+testpaths = ["tests"]
+addopts = ["--strict-markers", "--strict-config"]
+
+[tool.coverage.run]
+source = ["src"]
+branch = true
+
+[tool.ty.environment]
+extra-paths = ["src", "tests"]
+
+[tool.poe]
+# tasks run in the environment `uv run poe` already set up, without poe syncing it again
+executor = { type = "simple" }
+
+[tool.poe.tasks]
+fmt = { shell = "ruff format . && ruff check --fix .", help = "Format and auto-fix" }
+lint = { shell = "ruff format --check . && ruff check .", help = "Check formatting and lint" }
+types = { cmd = "ty check", help = "Type-check Python" }
+test = { cmd = "pytest --cov --cov-report=term-missing", help = "Run tests with coverage" }
+audit = { shell = "uv export --frozen --no-dev --no-emit-project --format requirements-txt | pip-audit --strict --disable-pip --no-deps --requirement /dev/stdin", help = "Check dependencies for known vulnerabilities" }
+workflows = { cmd = "zizmor --offline .github", help = "Check GitHub workflows for security problems" }
+check = { sequence = ["lint", "types", "test", "workflows"], help = "Everything CI runs on code" }

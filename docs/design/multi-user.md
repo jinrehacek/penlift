@@ -97,7 +97,8 @@ Self-hosters are the controllers for their own instances. Penlift provides the e
 - The lint rules are the defaults (`E`, `F`, `W`) plus `I` (import order), `B` (likely bugs), `UP` (modern syntax), `SIM` (simpler code), `S` (security), `DJ` (Django) and `RUF`.
   - `S603` and `S607` are ignored, because calling poppler by name is intentional. The sandboxed worker is the real defense.
   - `S101` (`assert`) is ignored in tests.
-- On the current code these rules find 86 issues. Most are mechanical: 22 `%` format strings and 14 `zip()` calls without `strict=`. Check the 15 `B023` hits (closures that capture a loop variable) by hand, because some may be real bugs.
+  - `UP031` (`%` formatting) is ignored. Rewriting the 22 format strings would only add churn.
+- On the original code these rules found 86 issues, and all are now fixed or ignored. The `zip()` calls got `strict=False` or `itertools.pairwise`, which keeps their behavior. All 15 `B023` hits were in `src/render.py`. Each flagged closure runs in the same loop iteration that defines it, so none was a bug, and `B023` is ignored for that file.
 - The first formatting pass rewrites 10 files in one commit. That commit goes in `.git-blame-ignore-revs` so `git blame` skips it.
 - Biome lints and formats the TypeScript, with `noExplicitAny` set to error.
 - ty type-checks Python. If ty can't type Django models when the port starts, switch to mypy with django-stubs.
@@ -139,12 +140,12 @@ GitHub Actions runs on every pull request and every push to `main`. Standard run
 Rough order. Each item should leave single-user mode working.
 
 0. **Tooling and CI.** This comes first, so the Django port happens with checks in place.
-   - [ ] Add `pyproject.toml` and `uv.lock`, and remove `requirements.txt`.
-   - [ ] Move the Dockerfile to a uv build stage and a slim runtime stage.
-   - [ ] Configure ruff and fix the 86 findings, checking the `B023` ones by hand. Make the formatting commit and add it to `.git-blame-ignore-revs`.
-   - [ ] Add lefthook, poethepoet tasks, pytest with pytest-cov, and ty.
-   - [ ] Add the CI workflow, CodeQL and Dependabot. Pin Actions by SHA and turn on the SHA-pinning setting.
-   - [ ] Add the image workflow that builds both architectures and publishes the `edge`, version and `stable` tags to GHCR with provenance.
+   - [x] Add `pyproject.toml` and `uv.lock`, and remove `requirements.txt`.
+   - [x] Move the Dockerfile to a uv build stage and a slim runtime stage.
+   - [x] Configure ruff and fix the 86 findings, checking the `B023` ones by hand. Make the formatting commit and add it to `.git-blame-ignore-revs`.
+   - [x] Add lefthook, poethepoet tasks, pytest with pytest-cov, and ty.
+   - [x] Add the CI workflow, CodeQL and Dependabot. Pin Actions by SHA and turn on the SHA-pinning setting.
+   - [x] Add the image workflow that builds both architectures and publishes the `edge`, version and `stable` tags to GHCR with provenance.
    - [ ] Add the required checks to the `main!!` ruleset, and set the Actions budget to $0.
 
 1. **Django in single-user mode.**

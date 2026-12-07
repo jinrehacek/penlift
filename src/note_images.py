@@ -122,7 +122,7 @@ def add_images(note, pdf):
 
     decoded = {}
     added = False
-    for pg, page in zip(note.pages, pdf.pages):
+    for pg, page in zip(note.pages, pdf.pages, strict=False):
         for media_id, (left, top, right, bottom) in placements(pg):
             name = assets.get(media_id)
             if not name:
@@ -131,7 +131,7 @@ def add_images(note, pdf):
                 try:
                     pixels = spi.decode(note.files[name])
                 except spi.SpiError as error:
-                    warnings.warn(f"Skipping {name}: {error}")
+                    warnings.warn(f"Skipping {name}: {error}", stacklevel=2)
                     decoded[name] = None
                     continue
                 image = pdf_image(pdf, pixels.convert("RGB"), pikepdf.Name.DeviceRGB)

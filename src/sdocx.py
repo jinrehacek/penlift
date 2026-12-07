@@ -23,6 +23,7 @@ Stroke record (all little-endian), located by the 3-byte marker 04 04 8E or 04 0
             f32 pen size, ..., f32 initial tolerance (last)
   time channel: i32 start + unsigned u16 deltas (ms); the others are f32 + sign-magnitude /4096
 """
+
 import re
 import struct
 import zipfile
@@ -81,7 +82,8 @@ class Stroke:
             t += v
             self.times.append(t)
         self.trailer_off = p
-        assert self.end - p in TRAILERS, (page, hex(start))
+        if self.end - p not in TRAILERS:
+            raise ValueError(f"unknown stroke trailer on page {page} at {start:#x}")
         if self.has_color:
             self.color_off = p + 6
             self.color = struct.unpack_from("<I", data, self.color_off)[0]  # ARGB
@@ -128,7 +130,7 @@ class Stroke:
 
 
 def _is_record(data, start):
-    return start >= 0 and data[start + 4: start + 6] == b"\x01\x00" and data[start + 10] == 2
+    return start >= 0 and data[start + 4 : start + 6] == b"\x01\x00" and data[start + 10] == 2
 
 
 class Page:
@@ -144,7 +146,7 @@ class Page:
         d = self.data
         layer_off, flex_off = struct.unpack_from("<II", d, 0)
         p = 8 + 1 + d[8]
-        mask = int.from_bytes(d[p + 1: p + 1 + d[p]], "little")
+        mask = int.from_bytes(d[p + 1 : p + 1 + d[p]], "little")
         p += 1 + d[p]
         self.w, self.h = struct.unpack_from("<II", d, p + 4)
         self.bg_color, self.template, self.pdf = 0xFFFFFFFF, 0, []
@@ -174,8 +176,10 @@ class Page:
         self.blank = not self.pdf  # no PDF page behind it
         # layers: u16 count, u16 current, then per layer a frame of header_size bytes and a u32 object count
         n_layers = struct.unpack_from("<H", d, layer_off)[0]
-        self.empty = n_layers == 1 and struct.unpack_from(
-            "<I", d, layer_off + 4 + struct.unpack_from("<I", d, layer_off + 4)[0])[0] == 0
+        self.empty = (
+            n_layers == 1
+            and struct.unpack_from("<I", d, layer_off + 4 + struct.unpack_from("<I", d, layer_off + 4)[0])[0] == 0
+        )
         self.strokes = [Stroke(d, m.start() - 12, name) for m in MARK.finditer(d) if _is_record(d, m.start() - 12)]
 
 
