@@ -123,7 +123,7 @@ GitHub Actions runs on every pull request and every push to `main`. Standard run
 - **Later:**
   - worker tests with hostile files: a zip bomb, a huge PDF, a PDF that hangs poppler
   - one or two Playwright tests that draw a stroke, save, reload and check it
-- **Merging.** Only the owner can merge. No one else has write access, so contributors fork and open PRs. The existing `main!!` ruleset already requires a PR and blocks force pushes and deleting `main`. It also lets the owner bypass, which is kept for emergencies. The CI jobs become required status checks in that ruleset once they've run once.
+- **Merging.** Only the owner can merge. No one else has write access, so contributors fork and open PRs. The existing `main!!` ruleset already requires a PR and blocks force pushes and deleting `main`. It requires no approving review, because GitHub doesn't let you approve your own PR. Requiring one would push every merge through the bypass, and the bypass would skip the checks too. Add review rules when there's a second maintainer. The owner bypass stays for emergencies. The CI jobs become required status checks in that ruleset once they've run once.
 
 ### CD
 
