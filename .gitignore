@@ -6,3 +6,6 @@
 work/
 __pycache__/
 data/
+.venv/
+.coverage
+coverage.xml
