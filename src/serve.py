@@ -55,7 +55,8 @@ class Note:
         self.bg = inkmod.background_path(path, self.ink)
         pdf = pikepdf.open(self.bg)
         self.sizes = [[float(v) for v in p.mediabox] for p in pdf.pages]
-        key = hashlib.sha1(os.path.abspath(self.bg).encode()).hexdigest()[:12]
+        st = os.stat(self.bg)  # a rebuilt background gets a fresh cache, not old page images
+        key = hashlib.sha1(f"{os.path.abspath(self.bg)}|{st.st_mtime_ns}|{st.st_size}".encode()).hexdigest()[:12]
         self.cache = os.path.join(tempfile.gettempdir(), "penlift-" + key)
         os.makedirs(self.cache, exist_ok=True)
         self._lines = None
