@@ -51,8 +51,16 @@ Everything that parses or renders an uploaded file runs in a separate Python con
 
 ### PWA and offline
 
-- The app stays installable. Notes need the server, as they do today. Offline reading may come later. Offline editing is out of scope.
-- Logout clears the service worker caches.
+The app stays installable, and offline reading ships at launch. Offline editing is out of scope. It would mean rendering PDFs in the browser, moving the snapping code to the client, and resolving conflicts between devices. Revisit it only if users ask to edit without a connection.
+
+Writing happens in Samsung Notes, which works offline, so Penlift only needs to cover reading. The case that matters is studying your notes on a train.
+
+- A user marks a note "keep offline" from the library card menu or the editor. The choice applies to one device.
+- The service worker then caches that note's ink, chapter list and page images at a single resolution, plus the editor's own files.
+- Offline, the library shows only the kept notes. Opening one shows the read-only editor view that share links use.
+- When the device is online, the service worker refreshes kept notes whose ink or background has changed.
+- The page calls `navigator.storage.persist()` so the browser is less likely to evict the cache. It shows how much space the kept notes use.
+- Logout deletes every cache, kept notes included.
 
 ### Modes
 
@@ -108,12 +116,18 @@ Rough order. Each item should leave single-user mode working.
    - [ ] Split `web/editor.html` into modules.
    - [ ] Build the signup, login, verify, reset, account and quota, and share-view pages.
    - [ ] Clear the service worker caches on logout.
-8. **GDPR.**
+8. **Offline reading.** This builds on the read-only view from step 6.
+   - [ ] Add the "keep offline" toggle to the library card menu and the editor.
+   - [ ] Make the service worker cache a kept note's ink, chapters, page images and the editor's files.
+   - [ ] Show only kept notes in the library when offline.
+   - [ ] Refresh kept notes that changed since they were cached.
+   - [ ] Request persistent storage and show how much space kept notes use.
+9. **GDPR.**
    - [ ] Add the privacy page.
    - [ ] Add data export.
    - [ ] Add account deletion.
    - [ ] Set log retention and backup retention.
-9. **Deployment.**
+10. **Deployment.**
    - [ ] Update `compose.yaml` to run the web app, the worker and Postgres.
    - [ ] Add the backup job.
    - [ ] Document the env vars and a sample Caddy block in the README.
