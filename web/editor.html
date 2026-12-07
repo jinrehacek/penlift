@@ -26,6 +26,9 @@ html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--fg
   border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.14), 0 1px 3px rgba(0,0,0,.08);
   scrollbar-width: none; }
 #bar::-webkit-scrollbar { display: none; }
+/* panels have no position until settings load; keep them out of sight until then */
+#bar, #dock { transition: opacity .15s; }
+body:not(.laid) #bar, body:not(.laid) #dock { opacity: 0; visibility: hidden; transition: none; }
 .sep { width: 1px; align-self: stretch; margin: 4px 4px; background: var(--line); flex: none; }
 [hidden] { display: none !important; }
 .ib { flex: none; display: grid; place-items: center; width: 30px; height: 32px; padding: 0; border: 0;
@@ -784,6 +787,7 @@ async function loadSettings() {
   if (SETTINGS.layout) LAYOUT = { ...LAYOUT, ...SETTINGS.layout };
   renderFavs();
   layoutPanels();
+  document.body.classList.add("laid");
 }
 function saveFavs() {
   SETTINGS.favorites = FAVS.map(({ el, ...x }) => x); SETTINGS.layout = LAYOUT;
