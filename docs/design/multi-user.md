@@ -159,8 +159,8 @@ Rough order. Each item should leave single-user mode working.
    - [ ] Give it no network access, a non-root user, the read and write limits above, and per-call time and memory limits.
    - [ ] Enforce the upload size cap and check unzipped size before extracting.
 3. **Ownership.**
-   - [ ] Add an owner to every note and an owner check to every note route.
-   - [ ] Make settings per user.
+   - [x] Add an owner to every note and an owner check to every note route.
+   - [x] Make settings per user.
 4. **Accounts.**
    - [ ] Add the `PENLIFT_ACCOUNTS` switch, Postgres, django-allauth with email verification and password reset, and SMTP settings.
    - [ ] Add per-IP rate limits and the admin switch that closes signups.
