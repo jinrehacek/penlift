@@ -110,6 +110,10 @@ def path(c):
     return " / ".join(reversed(out))
 
 
+def public_with_paths(chs):
+    return [{**c, "path": path(chs[c["index"]])} for c in public(chs)]
+
+
 def find(chs, query):
     """Chapters matching query, case-insensitive. "A / B" means B nested somewhere under A.
     Each part may be a substring; an exact title match wins over substring matches."""

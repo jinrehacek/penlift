@@ -6,19 +6,26 @@ token the way the pages do.
 
 import base64
 import http.client
+import io
 import json
 import os
 import re
+import subprocess
+import sys
 import threading
+import time
 import urllib.parse
+import zipfile
 from dataclasses import dataclass
 from email.message import Message
+from pathlib import Path
 
 import cairo
 import pikepdf
 import pytest
 
 import serve as server
+import worker
 
 
 def make_pdf(path, pages=2):
@@ -85,21 +92,36 @@ class Client:
 
 
 @pytest.fixture
-def start(tmp_path):
+def listen():
     running = []
 
-    def go(data=None, single=None, password=None):
-        srv = server.make_server(data=data, single=single, password=password, host="127.0.0.1", port=0)
+    def start(srv):
         t = threading.Thread(target=srv.run, daemon=True)
         t.start()
         running.append(srv)
-        c = Client(server.bound_port(srv), password)
+        return server.bound_port(srv)
+
+    yield start
+    for srv in reversed(running):
+        server.stop(srv)
+
+
+@pytest.fixture(params=["local", "remote"])
+def start(request, tmp_path, monkeypatch, listen):
+    monkeypatch.setenv("PENLIFT_CACHE", str(tmp_path / "cache"))
+    monkeypatch.delenv("PENLIFT_WORKER_URL", raising=False)
+    monkeypatch.setenv("PENLIFT_WORKER_TOKEN", "test-token")
+
+    def go(data=None, single=None, password=None):
+        if request.param == "remote":
+            port = listen(worker.make_server(data, port=0)) if data else 0
+            monkeypatch.setenv("PENLIFT_WORKER_URL", f"http://127.0.0.1:{port}")
+        srv = server.make_server(data=data, single=single, password=password, host="127.0.0.1", port=0)
+        c = Client(listen(srv), password)
         c.get("/")  # the pages are what hand out the CSRF cookie
         return c
 
-    yield go
-    for srv in running:
-        server.stop(srv)
+    return go
 
 
 @pytest.fixture
@@ -159,6 +181,119 @@ def test_upload_rejects_other_files(lib):
     status, body = lib.json("POST", "/api/upload", b"hello", headers={"X-Filename": "notes.txt"})
     assert (status, body) == (400, {"error": "only .sdocx and .pdf files"})
     assert lib.json("GET", "/api/notes") == (200, [])
+
+
+@pytest.mark.parametrize("env,value", [("PENLIFT_SDOCX_MAX_BYTES", "1024"), ("PENLIFT_SDOCX_MAX_ENTRIES", "1")])
+def test_upload_checks_archive_limits(start, tmp_path, monkeypatch, env, value):
+    monkeypatch.setenv(env, value)
+    lib = start(data=str(tmp_path / "data"))
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        z.writestr("pageIdInfo.dat", b" " * 2048)
+        z.writestr("other", b"")
+    assert lib.json("POST", "/api/upload", archive.getvalue()) == (400, {"error": "Samsung Notes archive too large"})
+    assert lib.json("GET", "/api/notes") == (200, [])
+    assert list((tmp_path / "data" / "notes").iterdir()) == []
+
+
+def test_upload_imports_sdocx(lib, tmp_path):
+    pdf = tmp_path / "one.pdf"
+    make_pdf(str(pdf), pages=1)
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("pageIdInfo.dat", b"")
+        z.write(pdf, "media/one.pdf")
+    status, body = lib.json("POST", "/api/upload", archive.getvalue())
+    assert status == 200
+    assert lib.get(f"/api/notes/{body['id']}/thumb.png").data.startswith(b"\x89PNG")
+
+
+def test_timed_out_task_kills_process_group(start, tmp_path, monkeypatch):
+    pid_file = tmp_path / "child.pid"
+    task = tmp_path / "slow_task.py"
+    task.write_text(
+        "import pathlib, subprocess, sys, time\n"
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(15)'])\n"
+        f"pathlib.Path({str(pid_file)!r}).write_text(str(child.pid))\n"
+        "time.sleep(15)\n"
+    )
+    monkeypatch.setattr(worker, "TASK", task)
+    monkeypatch.setenv("PENLIFT_WORKER_WALL_SECONDS", "1")
+    lib = start(data=str(tmp_path / "data"))
+    t0 = time.monotonic()
+    assert lib.json("POST", "/api/upload", b"x", headers={"X-Filename": "slow.pdf"}) == (
+        503,
+        {"error": "note processing failed"},
+    )
+    assert time.monotonic() - t0 < 8
+    child_status = Path("/proc") / pid_file.read_text() / "stat"
+    for _ in range(20):
+        try:
+            if child_status.read_text().rsplit(")", 1)[1].split()[0] == "Z":
+                break
+        except FileNotFoundError:
+            break
+        time.sleep(0.05)
+    else:
+        pytest.fail("worker task left a running subprocess")
+    assert lib.json("GET", "/api/notes") == (200, [])
+
+
+def test_worker_rejects_missing_token_and_paths_outside_notes(listen, tmp_path, monkeypatch):
+    monkeypatch.setenv("PENLIFT_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setenv("PENLIFT_WORKER_TOKEN", "test-token")
+    data = tmp_path / "data"
+    notes = data / "notes"
+    notes.mkdir(parents=True)
+    other = tmp_path / "other"
+    other.mkdir()
+    (notes / "out").symlink_to(other, target_is_directory=True)
+    (notes / "inside").mkdir()
+    (notes / "inside" / "note.bg.pdf").symlink_to(other / "note.bg.pdf")
+    make_pdf(str(other / "note.bg.pdf"), pages=1)
+    client = Client(listen(worker.make_server(data, port=0)))
+    assert client.post("/task", {"op": "sizes", "note": "inside"}).status == 403
+    for path in ("../../other", str(other), "out", "inside"):
+        assert (
+            client.post("/task", {"op": "sizes", "note": path}, headers={"X-Penlift-Worker-Token": "test-token"}).status
+            == 400
+        )
+
+
+def test_landlock_restricts_files(tmp_path):
+    note = tmp_path / "note"
+    output = tmp_path / "output"
+    note.mkdir()
+    output.mkdir()
+    (note / "file").write_text("inside")
+    (tmp_path / "outside").write_text("outside")
+    script = """
+import sys
+from pathlib import Path
+from worker_sandbox import restrict
+note, output = (Path(p) for p in sys.argv[1:])
+if not restrict(note, output, {}):
+    sys.exit(77)
+assert (note / 'file').read_text() == 'inside'
+(output / 'result').write_text('ok')
+for path, mode in ((note.parent / 'outside', 'r'), (note / 'file', 'w')):
+    try:
+        path.open(mode).close()
+    except PermissionError:
+        continue
+    raise AssertionError(path)
+"""
+    run = subprocess.run(
+        [sys.executable, "-B", "-c", script, str(note), str(output)],
+        env={**os.environ, "PYTHONPATH": str(worker.TASK.parent)},
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=5,
+    )
+    if run.returncode == 77:
+        pytest.skip("Landlock unavailable")
+    assert run.returncode == 0, run.stderr
 
 
 def test_thumbnail(lib, note):
@@ -227,10 +362,12 @@ def test_snapping(lib, note):
     assert lib.json("POST", f"/n/{note}/snap", b"not json") == (400, {"error": "bad request"})
 
 
-def test_export_and_download(lib, note):
+def test_export_and_download(lib, note, tmp_path):
     status, body = lib.json("POST", f"/n/{note}/export", {})
     assert status == 200
     assert (body["name"], body["url"], body["download"]) == ("Lecture.pdf", "exports/Lecture.pdf", True)
+    assert Path(body["pdf"]).is_relative_to(tmp_path / "cache")
+    assert not (tmp_path / "data" / "notes" / note / "exports").exists()
     r = lib.get(f"/n/{note}/exports/Lecture.pdf")
     assert (r.status, r.headers["Content-Type"]) == (200, "application/pdf")
     assert r.headers["Content-Disposition"] == "attachment; filename*=UTF-8''Lecture.pdf"

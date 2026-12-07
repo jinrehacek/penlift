@@ -4,6 +4,7 @@
            [--chapter "Linear codes"] [--pages 30-41]  ...or only one chapter / page range
   penlift chapters note.sdocx                       list chapters (from the PDF bookmarks)
   penlift serve  [--data DIR] [--host 0.0.0.0]     note library: upload, open, edit, export
+  penlift worker [--data DIR] [--host 127.0.0.1]   internal note processing service
   penlift edit   note.sdocx [--port 8765]           browser editor for one file (no library)
   penlift extract note.sdocx                        write note.ink.json + note.bg.pdf only
 
@@ -63,6 +64,10 @@ def main():
     sv.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to serve other devices; set PENLIFT_PASSWORD")
     sv.add_argument("--port", type=int, default=8765)
     sv.add_argument("--no-open", action="store_true")
+    w = sub.add_parser("worker", help="internal note processing service")
+    w.add_argument("--data", help="library folder (default ~/.local/share/penlift, or $PENLIFT_DATA)")
+    w.add_argument("--host", default="127.0.0.1")
+    w.add_argument("--port", type=int, default=8766)
     d = sub.add_parser("edit")
     d.add_argument("src")
     d.add_argument("--port", type=int, default=8765)
@@ -133,6 +138,10 @@ def main():
             + ["--host", a.host, "--port", str(a.port)]
             + (["--no-open"] if a.no_open else [])
         )
+    elif a.cmd == "worker":
+        from worker import data_root, serve
+
+        serve(a.data or data_root(), a.host, a.port)
 
 
 if __name__ == "__main__":
