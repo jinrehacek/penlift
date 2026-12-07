@@ -1,13 +1,29 @@
-FROM docker.io/library/debian:trixie-slim
-# poppler: page images and text positions; python3-cairo / python3-pikepdf: PDF rendering (prebuilt)
+# syntax=docker/dockerfile:1
+
+# Build stage: pycairo has no Linux wheels on PyPI, so uv compiles it here.
+FROM docker.io/library/debian:trixie-slim AS build
 RUN apt-get update \
- && apt-get install -y --no-install-recommends python3 python3-cairo python3-pikepdf python3-numpy python3-pil poppler-utils \
+ && apt-get install -y --no-install-recommends python3 python3-dev gcc pkg-config libcairo2-dev \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=ghcr.io/astral-sh/uv:0.13.13 /uv /usr/local/bin/uv
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_PYTHON=/usr/bin/python3 \
+    UV_PROJECT_ENVIRONMENT=/app/.venv
+WORKDIR /app
+COPY pyproject.toml uv.lock ./
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-install-project
+
+# Runtime stage: the finished venv plus the runtime libraries.
+FROM docker.io/library/debian:trixie-slim
+# poppler: page images and text positions; libcairo2: PDF rendering
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3 libcairo2 poppler-utils \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
+COPY --from=build /app/.venv /app/.venv
 COPY penlift ./
 COPY src/*.py ./src/
 COPY web/ ./web/
-ENV PENLIFT_DATA=/data PYTHONUNBUFFERED=1
+ENV PATH=/app/.venv/bin:$PATH PENLIFT_DATA=/data PYTHONUNBUFFERED=1
 VOLUME /data
 EXPOSE 8765
 # python as PID 1 ignores SIGTERM; SIGINT stops the server at once
