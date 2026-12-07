@@ -8,11 +8,12 @@ change, floored at a third of the pen size, then smoothed over time in a second 
 The rules follow the native-traced description in twangodev/sdocx (docs and
 crates/sdocx/src/ink/fountain.rs); this is an independent Python port of the width rules
 only, in float64, without stamp placement. `widths()` returns the stamp diameter at every
-input point; render.py and the editor draw variable-width segments from it.
+input point. The renderers use these diameters to build a filled vector outline.
 """
 import math
 
 REPEAT = 0.82  # stamp spacing, page units
+OUTLINE_STEP = 0.5  # maximum distance between samples when smoothing dense strokes
 
 
 def _quad_len(a, b, c, n=8):
@@ -155,3 +156,63 @@ def widths(pts, pres, tilts, times, size, tolerance=0.0, stylus=True):
         for j in range(a + 1, b):
             out[j] = out[a] + (out[b] - out[a]) * (j - a) / (b - a)
     return [max(w, 0.2) for w in out]
+
+
+def _outline_samples(pts, diameters):
+    points = []
+    distances = []
+    length = 0
+    for (x, y, *_), width in zip(pts, diameters):
+        radius = width / 2
+        if points:
+            px, py, previous_radius = points[-1]
+            step = math.hypot(x - px, y - py)
+            if not step:
+                points[-1] = (x, y, max(radius, previous_radius))
+                continue
+            length += step
+        points.append((x, y, radius))
+        distances.append(length)
+
+    intervals = math.ceil(length / OUTLINE_STEP)
+    if intervals >= len(points) - 1:
+        return points
+
+    # Space the samples evenly so clustered stylus events don't kink the outline.
+    samples = [points[0]]
+    j = 1
+    for i in range(1, intervals):
+        at = length * i / intervals
+        while distances[j] < at:
+            j += 1
+        t = (at - distances[j - 1]) / (distances[j] - distances[j - 1])
+        samples.append(tuple(a + (b - a) * t for a, b in zip(points[j - 1], points[j])))
+    samples.append(points[-1])
+
+    # Smooth the center and radius together, keeping the endpoints in place.
+    interior = [
+        tuple((a + 2 * b + c) / 4 for a, b, c in zip(prev, curr, nxt))
+        for prev, curr, nxt in zip(samples, samples[1:], samples[2:])
+    ]
+    return [samples[0], *interior, samples[-1]]
+
+
+def outline(pts, diameters):
+    """The two sides of the smoothed stroke and the round caps, in page units."""
+    points = _outline_samples(pts, diameters)
+    left, right, caps = [], [], [points[0]]
+    for i, (x, y, r) in enumerate(points):
+        ax, ay, _ = points[max(0, i - 1)]
+        bx, by, _ = points[min(i + 1, len(points) - 1)]
+        dx, dy = bx - ax, by - ay
+        length = math.hypot(dx, dy) or 1
+        nx, ny = -dy * r / length, dx * r / length
+        left.append((x + nx, y + ny))
+        right.append((x - nx, y - ny))
+        if 0 < i < len(points) - 1:
+            ux, uy, vx, vy = x - ax, y - ay, bx - x, by - y
+            if ux * vx + uy * vy < 0.5 * math.hypot(ux, uy) * math.hypot(vx, vy):
+                caps.append(points[i])
+    if len(points) > 1:
+        caps.append(points[-1])
+    return left, right, caps
