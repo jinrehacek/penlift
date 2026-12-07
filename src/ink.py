@@ -17,6 +17,7 @@ Script helpers (all take the loaded dict):
   delete(ink, ids) / move(ink, ids, dx, dy) / recolor(ink, ids, "#rrggbb")
   add(ink, page_index, pts, tool="pen", color="#001176", width=6.8, alpha=1.0)
 """
+
 import io
 import json
 import math
@@ -52,14 +53,17 @@ def extract(src, out=None):
             s = {
                 "id": _stroke_id(st),
                 "tool": "highlighter" if a < 1 else "pen",
-                "color": "#%02x%02x%02x" % (round(r * 255), round(g * 255), round(b * 255)),
+                "color": f"#{round(r * 255):02x}{round(g * 255):02x}{round(b * 255):02x}",
                 "alpha": round(a, 3),
                 "width": round(st.width, 3),
-                "pts": [[round(x, 2), round(y, 2), round(p, 3)] for (x, y), p in zip(st.points, st.pressure)],
+                "pts": [
+                    [round(x, 2), round(y, 2), round(p, 3)] for (x, y), p in zip(st.points, st.pressure, strict=False)
+                ],
             }
             if a == 1 and st.width > 0:  # Samsung's fountain pen: its own width at every point
-                ws = fountain.widths(st.points, st.pressure, st.tilt, st.times, st.width, st.tolerance,
-                                     st.tool_type == 2)
+                ws = fountain.widths(
+                    st.points, st.pressure, st.tilt, st.times, st.width, st.tolerance, st.tool_type == 2
+                )
                 s["wf"] = [round(w / st.width, 3) for w in ws]
             strokes.append(s)
         paper = paper_color(note.pages[i]) if i < len(note.pages) else None
@@ -78,7 +82,7 @@ def paper_color(pg):
     """The paper color of a page without a PDF ("#rrggbb"), or None for white / PDF pages.
     It is painted under the highlights (by render.py and the editor), not into the background PDF."""
     c = pg.bg_color & 0xFFFFFF
-    return None if pg.pdf or c == 0xFFFFFF else "#%06x" % c
+    return None if pg.pdf or c == 0xFFFFFF else f"#{c:06x}"
 
 
 def _paper(pg, pt, h_pt):
@@ -92,9 +96,12 @@ def _paper(pg, pt, h_pt):
         dens = pg.w / 360
         pitch = TEMPLATE_SIZES[(t - 1) % 3] * 1.35 * dens
         sy = pitch / math.ceil(pitch)  # Samsung stretches a ceil(pitch)-high tile to the pitch
-        ink = [0.8 * c + 0.2 * v for c, v in zip(bg, (1 / 255, 1 / 255, 2 / 255))]
-        out.append("%.4f %.4f %.4f RG" % tuple(ink))
-        y = lambda yu: h_pt - yu * pt
+        ink = [0.8 * c + 0.2 * v for c, v in zip(bg, (1 / 255, 1 / 255, 2 / 255), strict=False)]
+        out.append("{:.4f} {:.4f} {:.4f} RG".format(*tuple(ink)))
+
+        def y(yu):
+            return h_pt - yu * pt
+
         if t >= 7:  # dots: zero-length round-capped segments
             diam = 2 * dens
             out.append("%.3f w 1 J" % (diam * pt))
@@ -103,7 +110,7 @@ def _paper(pg, pt, h_pt):
             while row < pg.h:
                 x = 0.0
                 while x < pg.w + diam:
-                    out.append("%.2f %.2f m %.2f %.2f l" % (x * pt, y(row), x * pt, y(row)))
+                    out.append(f"{x * pt:.2f} {y(row):.2f} m {x * pt:.2f} {y(row):.2f} l")
                     x += hp
                 out.append("S")
                 row += pitch
@@ -112,7 +119,7 @@ def _paper(pg, pt, h_pt):
             out.append("%.3f w 0 J" % (lw * pt))
             row = 10 * dens + lw / 2
             while row < pg.h:
-                out.append("0 %.2f m %.2f %.2f l S" % (y(row), pg.w * pt, y(row)))
+                out.append(f"0 {y(row):.2f} m {pg.w * pt:.2f} {y(row):.2f} l S")
                 row += pitch
     return ("q " + "\n".join(out) + " Q").encode() if out else b""
 
@@ -154,8 +161,14 @@ def _write_background(note, bg):
 
 def _paper_page(pdf, pg, pt):
     w, h = (pg.w or PAGE_W) * pt, (pg.h or PAGE_W * 1.414) * pt
-    return pikepdf.Page(pikepdf.Dictionary(Type=pikepdf.Name.Page, MediaBox=[0, 0, w, h],
-                                           Resources=pikepdf.Dictionary(), Contents=pdf.make_stream(_paper(pg, pt, h))))
+    return pikepdf.Page(
+        pikepdf.Dictionary(
+            Type=pikepdf.Name.Page,
+            MediaBox=[0, 0, w, h],
+            Resources=pikepdf.Dictionary(),
+            Contents=pdf.make_stream(_paper(pg, pt, h)),
+        )
+    )
 
 
 def from_pdf(src, out_base):
@@ -172,10 +185,10 @@ def from_pdf(src, out_base):
 
 def _stroke_id(st):
     # the object UUID sits shortly before the stroke record
-    d = bytes(st.data[max(0, st.start - 1200): st.start])
+    d = bytes(st.data[max(0, st.start - 1200) : st.start])
     i = d.rfind(b"\x24\x00")
     while i >= 0:
-        cand = d[i + 2: i + 38]
+        cand = d[i + 2 : i + 38]
         if len(cand) == 36 and cand.count(b"-") == 4:
             return cand.decode()
         i = d.rfind(b"\x24\x00", 0, i)
@@ -205,7 +218,7 @@ def find(ink, page=None, tool=None, color=None, bbox=None):
         if page is not None and i != page:
             continue
         for s in pg["strokes"]:
-            if tool and s["tool"] != tool or color and s["color"] != color.lower():
+            if (tool and s["tool"] != tool) or (color and s["color"] != color.lower()):
                 continue
             if bbox:
                 x0, y0, x1, y1 = bbox
@@ -242,7 +255,13 @@ def recolor(ink, ids, color, alpha=None):
 
 
 def add(ink, page, pts, tool="pen", color="#001176", width=6.8, alpha=1.0):
-    s = {"id": str(uuid.uuid4()), "tool": tool, "color": color.lower(), "alpha": alpha, "width": width,
-         "pts": [[x, y, (q[0] if q else 0.5)] for x, y, *q in pts]}
+    s = {
+        "id": str(uuid.uuid4()),
+        "tool": tool,
+        "color": color.lower(),
+        "alpha": alpha,
+        "width": width,
+        "pts": [[x, y, (q[0] if q else 0.5)] for x, y, *q in pts],
+    }
     ink["pages"][page]["strokes"].append(s)
     return s["id"]

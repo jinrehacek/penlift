@@ -8,6 +8,7 @@ The snapped stroke runs from the first to the last covered word, centred on the 
 a height a little larger than the line's text but short of the rows above and below.
 Everything else stays as drawn.
 """
+
 import copy
 import math
 import re
@@ -22,10 +23,10 @@ WORD = re.compile(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="
 LINE = re.compile(r"<line ")
 PAGE = re.compile(r'<page width="([\d.]+)" height="([\d.]+)">')
 
-PAD_X = 0.25      # horizontal padding beyond first/last word, x line height
-HEIGHT = 1.35     # band height, x line height
+PAD_X = 0.25  # horizontal padding beyond first/last word, x line height
+HEIGHT = 1.35  # band height, x line height
 MAX_WOBBLE = 0.6  # a stroke counts as straight if its points span < this x width vertically
-FILL = 0.9        # band height cap, x the distance to the nearest text row above or below
+FILL = 0.9  # band height cap, x the distance to the nearest text row above or below
 
 
 def fit_height(lines, k, x0, y0, x1, y1):
@@ -50,7 +51,10 @@ def text_lines(pdf):
     out = subprocess.run(["pdftotext", "-bbox-layout", pdf, "-"], capture_output=True, text=True, check=True).stdout
     pages = []
     for chunk in out.split("<page ")[1:]:
-        w = float(re.match(r'width="([\d.]+)"', chunk).group(1))
+        width = re.match(r'width="([\d.]+)"', chunk)
+        if width is None:
+            raise ValueError("pdftotext page without a width")
+        w = float(width.group(1))
         lines = []
         for lc in LINE.split(chunk)[1:]:
             words = [tuple(map(float, m.groups())) for m in WORD.finditer(lc)]
@@ -112,7 +116,7 @@ def snap_stroke(s, lines, k):
 # its sub- and superscripts) merge into one block. Each block becomes one band,
 # so a paragraph gets a band per line and a formula gets one box around it.
 
-COVER = 0.55   # share of a word's sample points that must lie under the scribble
+COVER = 0.55  # share of a word's sample points that must lie under the scribble
 BLOCK_PAD = 0.2  # padding around a merged block, x its median text height
 
 
@@ -142,7 +146,9 @@ def _band(s, x0, x1, yc, height, **extra):
     if b - a < 1:
         a = b = (x0 + x1) / 2
         b += 0.5
-    return dict(s, width=round(height, 3), pts=[[round(a, 2), round(yc, 2), 0.5], [round(b, 2), round(yc, 2), 0.5]], **extra)
+    return dict(
+        s, width=round(height, 3), pts=[[round(a, 2), round(yc, 2), 0.5], [round(b, 2), round(yc, 2), 0.5]], **extra
+    )
 
 
 def body_height(lines, k):
@@ -202,11 +208,12 @@ def smart_snap_stroke(s, lines, k, body_h=None):
 
     per_row = statistics.median(len(r["words"]) for r in rows)
     if len(rows) >= 2 and per_row >= 4:
-        bands = [row_band(r, j) for j, r in enumerate(rows)]          # a paragraph: a band per row
-    elif len(rows) == 1 and all(v[1] >= rows[0]["core"][0] - 0.5 * hn and v[3] <= rows[0]["core"][1] + 0.5 * hn
-                                for v in words):
-        bands = [row_band(rows[0], 0)]                                 # one row, scripts stay close
-    else:                                                              # a formula: one box around it
+        bands = [row_band(r, j) for j, r in enumerate(rows)]  # a paragraph: a band per row
+    elif len(rows) == 1 and all(
+        v[1] >= rows[0]["core"][0] - 0.5 * hn and v[3] <= rows[0]["core"][1] + 0.5 * hn for v in words
+    ):
+        bands = [row_band(rows[0], 0)]  # one row, scripts stay close
+    else:  # a formula: one box around it
         pad = BLOCK_PAD * hn
         x0, y0 = min(w[0] for w in words) - pad, min(w[1] for w in words) - pad
         x1, y1 = max(w[2] for w in words) + pad, max(w[3] for w in words) + pad
@@ -229,7 +236,7 @@ def snap(ink, pdf, mode="lines"):
     ink = copy.deepcopy(ink)
     pages = text_lines(pdf)
     done = total = 0
-    for pg, (pw, lines) in zip(ink["pages"], pages):
+    for pg, (pw, lines) in zip(ink["pages"], pages, strict=False):
         k = ink["page_w"] / pw
         body_h = body_height(lines, k)
         out = []

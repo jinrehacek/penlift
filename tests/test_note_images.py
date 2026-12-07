@@ -3,9 +3,9 @@ import unittest
 from types import SimpleNamespace
 
 import pikepdf
-from test_spi import frame
 
 from note_images import add_images
+from test_spi import frame
 
 
 def shape_frame(kind, fixed=b"", fields=b"", mask=b""):

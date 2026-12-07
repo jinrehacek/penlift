@@ -3,7 +3,9 @@
 Pen ink goes on top of the page. Highlighters go *under* the text, with flat ends whose
 corners are slightly rounded (a band of the stroke's width, Minkowski-summed with a small disk).
 """
+
 import io
+import itertools
 import math
 import sys
 
@@ -41,8 +43,14 @@ def curve(cr, pts):
     n = len(pts)
     for i in range(n - 1):
         p0, p1, p2, p3 = pts[max(i - 1, 0)], pts[i], pts[i + 1], pts[min(i + 2, n - 1)]
-        cr.curve_to(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6,
-                    p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6, p2[0], p2[1])
+        cr.curve_to(
+            p1[0] + (p2[0] - p0[0]) / 6,
+            p1[1] + (p2[1] - p0[1]) / 6,
+            p2[0] - (p3[0] - p1[0]) / 6,
+            p2[1] - (p3[1] - p1[1]) / 6,
+            p2[0],
+            p2[1],
+        )
 
 
 def draw_highlighter(cr, pts, width):
@@ -50,15 +58,15 @@ def draw_highlighter(cr, pts, width):
     r = width * HL_CORNER
     pts = _clean(pts, width * 0.15)
     cuts = [0]
-    for i, ((ax, ay), (bx, by), (cx, cy)) in enumerate(zip(pts, pts[1:], pts[2:]), 1):
+    for i, ((ax, ay), (bx, by), (cx, cy)) in enumerate(zip(pts, pts[1:], pts[2:], strict=False), 1):
         ux, uy, vx, vy = bx - ax, by - ay, cx - bx, cy - by
         if ux * vx + uy * vy < -0.75 * math.hypot(ux, uy) * math.hypot(vx, vy):
             cuts.append(i)
     cuts.append(len(pts) - 1)
 
     ends = []
-    for first, last in zip(cuts, cuts[1:]):
-        run = pts[first:last + 1]
+    for first, last in itertools.pairwise(cuts):
+        run = pts[first : last + 1]
         for end, nxt, turn in ((0, 1, first > 0), (-1, -2, last < len(pts) - 1)):
             (x, y), (u, v) = run[end], run[nxt]
             length = math.hypot(x - u, y - v) or 1
@@ -83,7 +91,7 @@ def draw_highlighter(cr, pts, width):
 
 def rgb(st):
     c = st["color"].lstrip("#")
-    return tuple(int(c[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    return tuple(int(c[i : i + 2], 16) / 255 for i in (0, 2, 4))
 
 
 def pen_widths(st):
@@ -123,8 +131,14 @@ def draw_pen(cr, st, s):
         cr.set_line_width((ws[j] + ws[k]) / 2 * s)
         p0, p1, p2, p3 = pts[max(j - 1, 0)], pts[j], pts[k], pts[min(j + 2, n - 1)]
         cr.move_to(*p1)  # one Catmull-Rom segment per pressure step
-        cr.curve_to(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6,
-                    p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6, p2[0], p2[1])
+        cr.curve_to(
+            p1[0] + (p2[0] - p0[0]) / 6,
+            p1[1] + (p2[1] - p0[1]) / 6,
+            p2[0] - (p3[0] - p1[0]) / 6,
+            p2[1] - (p3[1] - p1[1]) / 6,
+            p2[0],
+            p2[1],
+        )
         cr.stroke()
 
 
@@ -132,10 +146,9 @@ def _outline_edge(cr, edge):
     """Follow quadratic curves through the edge midpoints, as in the editor."""
     px, py = edge[0]
     cr.line_to(px, py)
-    for (x, y), (nx, ny) in zip(edge[1:], edge[2:]):
+    for (x, y), (nx, ny) in itertools.pairwise(edge[1:]):
         ex, ey = (x + nx) / 2, (y + ny) / 2
-        cr.curve_to((px + 2 * x) / 3, (py + 2 * y) / 3,
-                    (ex + 2 * x) / 3, (ey + 2 * y) / 3, ex, ey)
+        cr.curve_to((px + 2 * x) / 3, (py + 2 * y) / 3, (ex + 2 * x) / 3, (ey + 2 * y) / 3, ex, ey)
         px, py = ex, ey
     cr.line_to(*edge[-1])
 
@@ -214,13 +227,13 @@ def main(src, out, pages=None, chapter=None, marker_hides_paper=True):
 
         if hls or paper:
             lay = layer(w, h, under)
-            pdf.pages[i].add_underlay(lay.pages[0])
+            pdf.pages[i].add_underlay(lay.pages[0], rect=None)
         if hls and paper and marker_hides_paper:
             lay = layer(w, h, patch)
-            pdf.pages[i].add_overlay(lay.pages[0])
+            pdf.pages[i].add_overlay(lay.pages[0], rect=None)
         if pens:
             lay = layer(w, h, over)
-            pdf.pages[i].add_overlay(lay.pages[0])
+            pdf.pages[i].add_overlay(lay.pages[0], rect=None)
     if pages is None:
         pdf.save(out)
     else:
@@ -230,14 +243,18 @@ def main(src, out, pages=None, chapter=None, marker_hides_paper=True):
 def subset(pdf, pages, chapter):
     """A new PDF with only `pages`; bookmarks rebuilt from the chapter's own sub-tree."""
     import outline
+
     new = pikepdf.new()
     for i in pages:
         new.pages.append(pdf.pages[i])
     for pg in new.pages:  # internal links point at pages that may be gone; keep web links
         annots = pg.obj.get("/Annots")
         if annots is not None:
-            kept = [a for a in annots if not (a.get("/Dest") is not None or
-                    (a.get("/A") is not None and a.A.get("/S") == "/GoTo"))]
+            kept = [
+                a
+                for a in annots
+                if not (a.get("/Dest") is not None or (a.get("/A") is not None and a.A.get("/S") == "/GoTo"))
+            ]
             pg.obj.Annots = pikepdf.Array(kept)
     if chapter is not None:
         pos = {p: k for k, p in enumerate(pages)}
