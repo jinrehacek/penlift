@@ -38,6 +38,16 @@ docker compose up -d                     # or: podman build -t penlift . && podm
 
 Notes live in `./data`. Set `PENLIFT_PASSWORD` in `compose.yaml`: the server then asks for it (HTTP Basic auth, any user name). Without a password, anyone who can reach the port can read and change your notes. Put it behind HTTPS (a reverse proxy or Tailscale) before exposing it beyond your network, since Basic auth sends the password with every request.
 
+| Variable | Effect |
+|---|---|
+| `PENLIFT_PASSWORD` | require this password |
+| `PENLIFT_TRUSTED_PROXY` | the reverse proxy's address, or `*` when only the proxy can reach the port. Required behind an HTTPS proxy: without it the server sees plain HTTP and refuses the browser's saves as cross-site. |
+| `PENLIFT_DATABASE_URL` | `postgres://user:password@host:5432/name`. Without it, SQLite in the data folder. |
+| `PENLIFT_SECRET_KEY` | signs cookies. Without it, a key is generated once into the data folder. |
+| `PENLIFT_ALLOWED_HOSTS` | comma-separated host names to answer to. Default: any. |
+
+The server is Django under waitress. It keeps `penlift.sqlite3` and `secret_key` next to the notes and updates the database schema itself at startup.
+
 ## Command line
 
 ```sh
