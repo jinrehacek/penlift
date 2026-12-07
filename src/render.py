@@ -227,13 +227,13 @@ def main(src, out, pages=None, chapter=None, marker_hides_paper=True):
 
         if hls or paper:
             lay = layer(w, h, under)
-            pdf.pages[i].add_underlay(lay.pages[0])
+            pdf.pages[i].add_underlay(lay.pages[0], rect=None)
         if hls and paper and marker_hides_paper:
             lay = layer(w, h, patch)
-            pdf.pages[i].add_overlay(lay.pages[0])
+            pdf.pages[i].add_overlay(lay.pages[0], rect=None)
         if pens:
             lay = layer(w, h, over)
-            pdf.pages[i].add_overlay(lay.pages[0])
+            pdf.pages[i].add_overlay(lay.pages[0], rect=None)
     if pages is None:
         pdf.save(out)
     else:

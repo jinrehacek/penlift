@@ -51,7 +51,10 @@ def text_lines(pdf):
     out = subprocess.run(["pdftotext", "-bbox-layout", pdf, "-"], capture_output=True, text=True, check=True).stdout
     pages = []
     for chunk in out.split("<page ")[1:]:
-        w = float(re.match(r'width="([\d.]+)"', chunk).group(1))
+        width = re.match(r'width="([\d.]+)"', chunk)
+        if width is None:
+            raise ValueError("pdftotext page without a width")
+        w = float(width.group(1))
         lines = []
         for lc in LINE.split(chunk)[1:]:
             words = [tuple(map(float, m.groups())) for m in WORD.finditer(lc)]

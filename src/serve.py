@@ -133,8 +133,13 @@ class Library:
             os.makedirs(os.path.join(data, "notes"), exist_ok=True)
 
     # --- notes ---
+    def root(self):
+        if self.data is None:
+            raise RuntimeError("single-note mode has no library folder")
+        return self.data
+
     def note_dir(self, nid):
-        return os.path.join(self.data, "notes", nid)
+        return os.path.join(self.root(), "notes", nid)
 
     def meta(self, nid):
         with open(os.path.join(self.note_dir(nid), "meta.json")) as f:
@@ -164,7 +169,7 @@ class Library:
 
     def listing(self):
         out = []
-        for nid in os.listdir(os.path.join(self.data, "notes")):
+        for nid in os.listdir(os.path.join(self.root(), "notes")):
             try:
                 m = self.meta(nid)
                 d = self.note_dir(nid)
@@ -217,10 +222,10 @@ class Library:
             self.notes[nid].name = m["name"]
 
     def trash(self, nid):
-        os.makedirs(os.path.join(self.data, "trash"), exist_ok=True)
+        os.makedirs(os.path.join(self.root(), "trash"), exist_ok=True)
         with self.lock:
             self.notes.pop(nid, None)
-            shutil.move(self.note_dir(nid), os.path.join(self.data, "trash", nid))
+            shutil.move(self.note_dir(nid), os.path.join(self.root(), "trash", nid))
 
     # --- settings (favorite pens etc.) ---
     def settings_path(self):
@@ -249,7 +254,7 @@ def read_file(name):
 
 def make_handler(lib, password=None):
     class H(http.server.BaseHTTPRequestHandler):
-        def log_message(self, *a):
+        def log_message(self, format, *args):
             pass
 
         def send(self, code, body, ctype="application/json", extra=None):
@@ -399,7 +404,7 @@ def make_handler(lib, password=None):
                     return self.json({"ok": True})
             m = NOTE_URL.match(p)
             note = lib.get(m.group(1)) if m else None
-            if note is None:
+            if m is None or note is None:
                 return self.json({}, 404)
             rest = m.group(2)
             if rest == "ink":
