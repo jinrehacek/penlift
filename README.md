@@ -71,8 +71,9 @@ Every pull request runs the same checks in GitHub Actions, plus a dependency aud
 
 | Key | Action |
 |---|---|
-| V / P / H / E | select, pen, highlighter, stroke eraser |
+| V / L / P / H / E | select, lasso, pen, highlighter, stroke eraser |
 | click, Shift+click, drag empty space | select, add to selection, box-select |
+| draw a loop with the lasso (Shift adds) | select the strokes with at least half their length inside it |
 | drag selection, arrow keys (Shift = 10) | move |
 | Delete | delete selection |
 | swatch / width field | recolor / resize the selection, or set it for new strokes |
