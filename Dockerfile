@@ -1,7 +1,7 @@
 FROM docker.io/library/debian:trixie-slim
 # poppler: page images and text positions; python3-cairo / python3-pikepdf: PDF rendering (prebuilt)
 RUN apt-get update \
- && apt-get install -y --no-install-recommends python3 python3-cairo python3-pikepdf poppler-utils \
+ && apt-get install -y --no-install-recommends python3 python3-cairo python3-pikepdf python3-numpy python3-pil poppler-utils \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY penlift ./
