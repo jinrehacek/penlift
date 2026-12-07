@@ -363,10 +363,10 @@ def make_handler(lib, password=None):
             mm = re.fullmatch(r"exports/([^/]+\.pdf)", rest)
             if mm:
                 name = urllib.parse.unquote(mm.group(1))
-                path = os.path.join(note.export_dir, name)
-                if os.path.dirname(os.path.abspath(path)) != os.path.abspath(note.export_dir) or not os.path.isfile(
-                    path
-                ):
+                base = os.path.realpath(note.export_dir)
+                path = os.path.realpath(os.path.join(base, name))
+                # only files directly inside the export folder: no ../, no subfolders, no symlinks out
+                if not path.startswith(base + os.sep) or os.path.dirname(path) != base or not os.path.isfile(path):
                     return self.json({}, 404)
                 with open(path, "rb") as f:
                     cd = "attachment; filename*=UTF-8''" + urllib.parse.quote(name)
