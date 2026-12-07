@@ -300,3 +300,14 @@ def test_single_note_mode(start, tmp_path):
     assert os.path.exists(body["pdf"])
     assert c.json("POST", "/api/upload", b"x")[0] == 404
     assert re.fullmatch(r"/n/local/", r.headers["Location"])
+
+
+def test_behind_an_https_proxy(start, tmp_path, monkeypatch):
+    """Caddy terminates TLS: the browser's Origin is https://, the hop to the app is plain HTTP."""
+    proxied = {"X-Forwarded-Proto": "https", "X-Forwarded-Host": "notes.example", "Origin": "https://notes.example"}
+    direct = start(data=str(tmp_path / "a"))
+    assert direct.post("/api/settings", b"{}", headers=proxied).status == 403  # headers from anyone are ignored
+    monkeypatch.setenv("PENLIFT_TRUSTED_PROXY", "*")
+    c = start(data=str(tmp_path / "b"))
+    assert c.post("/api/settings", b'{"a": 1}', headers=proxied).status == 200
+    assert c.json("GET", "/api/settings") == (200, {"a": 1})
