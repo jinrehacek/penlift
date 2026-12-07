@@ -15,14 +15,20 @@ def media_files(files):
     result = {}
     offset = 6
     for _ in range(int.from_bytes(data[4:6], "little")):
+        if len(data) - offset < 10:
+            break
         size, media_id, chars = struct.unpack_from("<IIH", data, offset)
         start = offset + 10
         end = offset + 4 + size
-        if start + chars * 2 > end or end > len(data):
-            raise ValueError("invalid media manifest")
-        name = "media/" + data[start : start + chars * 2].decode("utf-16le")
-        if name.endswith(".spi") and name in files:
-            result[media_id] = name
+        if end < start or end > len(data):
+            break
+        if start + chars * 2 <= end:
+            try:
+                name = "media/" + data[start : start + chars * 2].decode("utf-16le")
+            except UnicodeDecodeError:
+                name = ""
+            if name.endswith(".spi") and name in files:
+                result[media_id] = name
         offset = end
     return result
 
@@ -32,6 +38,8 @@ def placement(data):
     pos = 0
     frames = {}
     for expected in (0, 6, 7, 3):
+        if len(data) - pos < 12:
+            return
         size, kind, flexible = struct.unpack_from("<IHI", data, pos)
         if kind != expected or not 12 <= size <= len(data) - pos:
             return
@@ -107,9 +115,11 @@ def pdf_image(pdf, pixels, space):
 def add_images(note, pdf):
     if not any(n.endswith(".spi") and "@page_" not in n for n in note.files):
         return False
+    assets = media_files(note.files)
+    if not assets:
+        return False
     import spi
 
-    assets = media_files(note.files)
     decoded = {}
     added = False
     for pg, page in zip(note.pages, pdf.pages):
