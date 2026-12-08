@@ -6,6 +6,7 @@
   penlift serve  [--data DIR] [--host 0.0.0.0]     note library: upload, open, edit, export
   penlift worker [--data DIR] [--host 127.0.0.1]   internal note processing service
   penlift edit   note.sdocx [--port 8765]           browser editor for one file (no library)
+  penlift admin  EMAIL                              create an admin account (PENLIFT_ACCOUNTS=on)
   penlift extract note.sdocx                        write note.ink.json + note.bg.pdf only
 
 The first run on note.sdocx writes note.ink.json next to it; later runs reuse that file, so
@@ -68,6 +69,10 @@ def main():
     w.add_argument("--data", help="library folder (default ~/.local/share/penlift, or $PENLIFT_DATA)")
     w.add_argument("--host", default="127.0.0.1")
     w.add_argument("--port", type=int, default=8766)
+    ad = sub.add_parser("admin", help="create an admin account (for PENLIFT_ACCOUNTS=on)")
+    ad.add_argument("email")
+    ad.add_argument("--data", help="library folder (default ~/.local/share/penlift, or $PENLIFT_DATA)")
+    ad.add_argument("--password-file", help="read the password from this file instead of asking")
     d = sub.add_parser("edit")
     d.add_argument("src")
     d.add_argument("--port", type=int, default=8765)
@@ -138,6 +143,12 @@ def main():
             + ["--host", a.host, "--port", str(a.port)]
             + (["--no-open"] if a.no_open else [])
         )
+    elif a.cmd == "admin":
+        if a.data:
+            os.environ["PENLIFT_DATA"] = os.path.abspath(a.data)
+        import serve
+
+        serve.admin_main(a.email, a.password_file)
     elif a.cmd == "worker":
         from worker import data_root, serve
 

@@ -4,10 +4,12 @@ Library layout (DIR, default ~/.local/share/penlift):
   notes/<id>/meta.json     {"id", "name", "created", "source"}
   notes/<id>/source.sdocx  (or source.pdf) as uploaded
   notes/<id>/note.ink.json, note.bg.pdf, thumb.png
-  trash/<id>/              deleted notes are moved here, never removed
+  trash/<id>/              deleted notes are moved here, never removed (with accounts on, they are removed)
+  orphans/<id>/            accounts on: folders whose owner was deleted elsewhere, e.g. in the admin
   settings.json            legacy editor settings, imported at startup
 """
 
+import contextlib
 import hashlib
 import json
 import math
@@ -37,6 +39,13 @@ MAX_UPLOAD = 300 * 1024 * 1024
 
 class BadUpload(ValueError):
     message = "only .sdocx and .pdf files"
+
+
+class QuotaExceeded(Exception):
+    message = "not enough storage left: delete some notes first"
+
+
+STORED = ("note.ink.json", "note.ink.json.orig")  # plus the uploaded source.*: what counts against a quota
 
 
 class Note:
@@ -80,6 +89,7 @@ class Note:
             return snapmod.text_lines(self.bg)
         path = self.cache / "text-lines.json"
         if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
             with self.worker.task("lines", self.id) as output:
                 (output / "result.json").replace(path)
         with path.open() as f:
@@ -92,6 +102,7 @@ class Note:
                 lock = self.locks.setdefault(out, threading.Lock())
             with lock:  # one render per image; different pages render in parallel
                 if not out.exists():
+                    out.parent.mkdir(parents=True, exist_ok=True)  # the cache purge may have removed it
                     if self.worker:
                         with self.worker.task("page", self.id, page=i, dpi=dpi) as output:
                             (output / "page.png").replace(out)
@@ -133,8 +144,9 @@ def safe_name(s):
 
 
 class Library:
-    def __init__(self, data=None, single=None):
+    def __init__(self, data=None, single=None, *, accounts=False):
         self.data = data
+        self.accounts = accounts
         self.single = single  # id of the only note in `edit` mode
         self.notes = {}
         self.lock = threading.Lock()
@@ -235,13 +247,35 @@ class Library:
                 except (ValueError, DataError):
                     pass
 
+    def note_bytes(self, nid, source):
+        total = 0
+        for name in (source, *STORED):
+            with contextlib.suppress(OSError):
+                total += os.stat(os.path.join(self.note_dir(nid), name)).st_size
+        return total
+
+    def usage(self, owner_id):
+        """Bytes the user stores: uploaded originals and ink."""
+        notes = self.owned_notes(owner_id).values_list("pk", "source")
+        return sum(self.note_bytes(nid, source) for nid, source in notes)
+
+    def set_aside_orphans(self):
+        """Move note folders that no database row owns to orphans/, out of reach of every user."""
+        known = set(NoteRecord.objects.values_list("pk", flat=True))
+        for nid in os.listdir(os.path.join(self.root(), "notes")):
+            if nid in known or not re.fullmatch(r"[A-Za-z0-9_-]{12}", nid):
+                continue
+            dest = os.path.join(self.root(), "orphans", nid)
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            shutil.move(self.note_dir(nid), dest)
+
     def write_meta(self, record):
         path = os.path.join(self.note_dir(record.pk), "meta.json")
         with open(path + ".tmp", "w") as f:
             json.dump(record.metadata(), f)
         os.replace(path + ".tmp", path)
 
-    def upload(self, filename, data, owner_id):
+    def upload(self, filename, data, owner_id, quota=None):
         if self.worker is None:
             raise RuntimeError("single-note mode has no library folder")
         ext = os.path.splitext(filename)[1].lower()
@@ -258,6 +292,8 @@ class Library:
                 info = read_result(output)
                 for artifact in ("note.ink.json", "note.bg.pdf", "thumb.png"):
                     shutil.copyfile(output / artifact, os.path.join(d, artifact))
+            if quota is not None and self.usage(owner_id) + self.note_bytes(nid, os.path.basename(src)) > quota:
+                raise QuotaExceeded
             name = os.path.splitext(os.path.basename(filename))[0]
             name = re.sub(r"_\d{6}_\d{6}( \(\d+\))?$", "", name)  # Samsung's export timestamp, browser " (1)"
             record = NoteRecord(
@@ -287,10 +323,13 @@ class Library:
             record = self.owned_note(nid, owner_id, for_update=True)
             if record is None or not os.path.isdir(self.note_dir(nid)):
                 return False
-            dest = os.path.join(self.root(), "trash", nid)
-            os.makedirs(os.path.dirname(dest), exist_ok=True)
             record.delete()
-            shutil.move(self.note_dir(nid), dest)
+            if self.accounts:  # nobody but the operator could restore it, and the user asked for it to be gone
+                shutil.rmtree(self.note_dir(nid))
+            else:
+                dest = os.path.join(self.root(), "trash", nid)
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                shutil.move(self.note_dir(nid), dest)
             self.notes.pop(nid, None)
         return True
 

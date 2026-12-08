@@ -1,12 +1,28 @@
 import base64
 import binascii
 import hmac
+import re
+import urllib.parse
 
 from django.contrib.auth import get_user_model
-from django.http import JsonResponse
+from django.http import HttpResponseRedirect, JsonResponse
 from django.utils.functional import SimpleLazyObject
 
 IMPLICIT_USER = "penlift"  # the one user that owns everything while accounts are off
+
+# With accounts on, these answer without a login: the login pages and their API, and the files every page loads.
+PUBLIC = re.compile(
+    r"^/(?:(?:login|signup|verify|reset)$"
+    r"|_allauth/|admin/|static/"
+    r"|icon\.svg$|icon-(?:192|512|maskable)\.png$|manifest\.webmanifest$|sw\.js$"
+    r"|api/account$)"
+)
+# These paths exist only while accounts are on.
+ACCOUNTS_ONLY = re.compile(r"^/(?:(?:login|signup|verify|reset|account|api/account/remember)$|_allauth/|admin/)")
+
+
+def accounts_on(request):
+    return bool(request.META.get("penlift.accounts"))
 
 
 def no_store(get_response):
@@ -35,17 +51,27 @@ def basic_auth(get_response):
 
     def middleware(request):
         password = request.META.get("penlift.password")
-        if password and not authorized(request, password):
+        if password and not accounts_on(request) and not authorized(request, password):
             return JsonResponse({}, status=401, headers={"WWW-Authenticate": 'Basic realm="penlift"'})
         return get_response(request)
 
     return middleware
 
 
-def implicit_user(get_response):
+def require_user(get_response):
+    """Accounts on: everything but the login pages needs a logged-in user. Off: the implicit user is logged in."""
+
     def middleware(request):
-        username = request.META.get("penlift.test_username", IMPLICIT_USER)
-        request.user = SimpleLazyObject(lambda: get_user_model().objects.get(username=username))
-        return get_response(request)
+        if not accounts_on(request):
+            if ACCOUNTS_ONLY.match(request.path_info):
+                return JsonResponse({}, status=404)
+            username = request.META.get("penlift.test_username", IMPLICIT_USER)
+            request.user = SimpleLazyObject(lambda: get_user_model().objects.get(username=username))
+            return get_response(request)
+        if request.user.is_authenticated or PUBLIC.match(request.path_info):
+            return get_response(request)
+        if request.method == "GET" and "text/html" in request.headers.get("Accept", ""):
+            return HttpResponseRedirect("/login?" + urllib.parse.urlencode({"next": request.get_full_path()}))
+        return JsonResponse({"error": "log in first"}, status=401)
 
     return middleware

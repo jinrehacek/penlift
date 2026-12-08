@@ -5,15 +5,20 @@ import json
 import os
 import urllib.parse
 
+from django.conf import settings as django_settings
 from django.http import FileResponse, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 
+import cache
 import snap as snapmod
-from library import MAX_UPLOAD, BadUpload
+from library import MAX_UPLOAD, BadUpload, QuotaExceeded
 from worker import DPIS, MESSAGES, WorkerError
 
-WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "web")
+from .middleware import accounts_on
+from .models import Quota
+
+WEB_DIR = str(django_settings.WEB_DIR)
 
 
 def library(request):
@@ -65,6 +70,8 @@ def post_api(view):
             return view(request, *args, **kwargs)
         except BadUpload:
             return json_response({"error": BadUpload.message}, 400)
+        except QuotaExceeded:
+            return json_response({"error": QuotaExceeded.message}, 413)
         except WorkerError as exc:
             return worker_error(exc)
         except (ValueError, KeyError, TypeError, IndexError):
@@ -144,7 +151,51 @@ def manifest(request):
 
 @require_GET
 def service_worker(request):
-    return send(read_file("sw.js"), "text/javascript", {"Service-Worker-Allowed": "/"})
+    try:
+        body = read_file(os.path.join("dist", "sw.js"))
+    except FileNotFoundError:
+        return not_found(error="the frontend is not built: npm ci && npm run build")
+    return send(body, "text/javascript", {"Service-Worker-Allowed": "/"})
+
+
+# ---------------- accounts ----------------
+@require_GET
+@ensure_csrf_cookie
+def account_page(request):
+    """Login, signup, email verification, password reset and the account page: one page, routed by its path."""
+    return send(read_file("account.html"), "text/html; charset=utf-8")
+
+
+@require_GET
+def account(request):
+    """Who is logged in and how much they store. Answers without a login, so pages can tell the mode."""
+    if not accounts_on(request):
+        return json_response({"accounts": False})
+    user = request.user
+    if not user.is_authenticated:
+        return json_response({"accounts": True, "user": None})
+    lib = library(request)
+    return json_response(
+        {
+            "accounts": True,
+            "user": {"email": user.email, "admin": user.is_staff},
+            "usage": lib.usage(user.pk) if lib.data else 0,
+            "quota": Quota.limit_for(user.pk),
+        }
+    )
+
+
+@post_api
+def remember(request):
+    """The login form's "keep me logged in" box: a month-long session instead of one that ends with the browser."""
+    request.session.set_expiry(django_settings.SESSION_COOKIE_AGE if body_json(request)["remember"] is True else 0)
+    return json_response({"ok": True})
+
+
+def admin_login(request, extra_context=None):
+    if request.user.is_authenticated:  # logged in but not staff: the admin is not for them
+        return json_response({"error": "admins only"}, 403)
+    return HttpResponseRedirect("/login?" + urllib.parse.urlencode({"next": request.GET.get("next", "/admin/")}))
 
 
 # ---------------- library ----------------
@@ -168,8 +219,15 @@ def thumb(request, record):
 @post_api
 @library_only
 def upload(request):
+    lib = library(request)
+    quota = None
+    if accounts_on(request):
+        quota = Quota.limit_for(request.user.pk)
+        # before the body is read: it can be hundreds of megabytes
+        if lib.usage(request.user.pk) + int(request.META.get("CONTENT_LENGTH") or 0) > quota:
+            raise QuotaExceeded
     name = urllib.parse.unquote(request.headers.get("X-Filename", "upload.sdocx"))
-    return json_response({"id": library(request).upload(os.path.basename(name), request.body, request.user.pk)})
+    return json_response({"id": lib.upload(os.path.basename(name), request.body, request.user.pk, quota)})
 
 
 @post_api
@@ -262,7 +320,12 @@ def page_image(request, note, page):
         dpi = -1
     if not (0 <= page < len(note.sizes) and dpi in DPIS):
         return not_found()
-    response = FileResponse(open(note.page_png(page, dpi), "rb"), content_type="image/png")  # noqa: SIM115
+    try:
+        f = open(note.page_png(page, dpi), "rb")  # noqa: SIM115
+    except FileNotFoundError:  # purged between the render and the open
+        f = open(note.page_png(page, dpi), "rb")  # noqa: SIM115
+    cache.touch(f.name)
+    response = FileResponse(f, content_type="image/png")
     del response["Content-Disposition"]
     return response
 

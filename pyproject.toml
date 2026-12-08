@@ -7,12 +7,14 @@ license = "GPL-3.0-only"
 requires-python = ">=3.13"
 dependencies = [
     "django>=6.1.4",
+    "django-allauth[headless]>=65.23.1",
     "numpy>=2.5.5",
     "pikepdf>=10.18.4",
     "pillow>=13.0.0",
     "psycopg[binary]>=3.3.9",
     "pycairo>=1.29.2",
     "waitress>=3.0.2",
+    "whitenoise>=6.12.0",
 ]
 
 [tool.uv]
@@ -71,4 +73,6 @@ types = { cmd = "ty check", help = "Type-check Python" }
 test = { cmd = "pytest --cov --cov-report=term-missing", help = "Run tests with coverage" }
 audit = { shell = "uv export --frozen --no-dev --no-emit-project --format requirements-txt | pip-audit --strict --disable-pip --no-deps --requirement /dev/stdin", help = "Check dependencies for known vulnerabilities" }
 workflows = { cmd = "zizmor --offline .github", help = "Check GitHub workflows for security problems" }
-check = { sequence = ["lint", "types", "test", "workflows"], help = "Everything CI runs on code" }
+web = { cmd = "npm run check", help = "Lint, format-check and type-check the TypeScript" }
+build = { cmd = "npm run build", help = "Bundle the frontend into web/dist (the server and tests need it)" }
+check = { sequence = ["lint", "types", "web", "build", "test", "workflows"], help = "Everything CI runs on code" }

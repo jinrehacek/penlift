@@ -12,6 +12,14 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-install-project
 
+# Frontend stage: esbuild bundles the TypeScript into web/dist. Node stays out of the runtime image.
+FROM docker.io/library/node:24-trixie-slim AS web
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts --no-audit --no-fund
+COPY web/ ./web/
+RUN npm run build
+
 # Runtime stage: the finished venv plus the runtime libraries.
 FROM docker.io/library/debian:trixie-slim
 # poppler: page images and text positions; libcairo2: PDF rendering
@@ -27,6 +35,7 @@ COPY --from=build /app/.venv /app/.venv
 COPY penlift ./
 COPY src/ ./src/
 COPY web/ ./web/
+COPY --from=web /app/web/dist ./web/dist
 ENV PATH=/app/.venv/bin:$PATH PENLIFT_DATA=/data PYTHONUNBUFFERED=1
 EXPOSE 8765
 # python as PID 1 ignores SIGTERM; SIGINT stops the server at once
