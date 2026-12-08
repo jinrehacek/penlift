@@ -26,25 +26,63 @@ Penlift keeps each imported marker's opacity and puts the color beneath the orig
 penlift serve                          # http://127.0.0.1:8765, notes kept in ~/.local/share/penlift
 ```
 
-Drop `.sdocx` exports (or any PDF) onto the page to add them. Handwritten notes without a PDF work too: their pages get Samsung's paper color and dot or line template. Each note opens in the editor; the card menu exports, renames or deletes it. Deleted notes move to `trash/` in the library folder.
+Drop `.sdocx` exports (or any PDF) onto the page to add them. Handwritten notes without a PDF work too: their pages get Samsung's paper color and dot or line template. Each note opens in the editor; the card menu exports, renames or deletes it.
 
 It is a PWA: on `localhost` or over HTTPS, Chrome and Edge offer "Install app", which opens it in its own window.
 
 ### Self-hosting with Docker
 
+`compose.yaml` runs Penlift with accounts: the web app, the sandboxed worker and Postgres. Create a `.env` file next to it with at least a database password, then start it:
+
 ```sh
-docker compose up -d                     # or: podman build -t penlift . && podman run -p 8765:8765 -v ./data:/data -e PENLIFT_PASSWORD=... penlift
+echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > .env
+docker compose up -d
+docker compose exec web ./penlift admin you@example.com   # asks for a password
 ```
 
-Notes live in `./data`. Set `PENLIFT_PASSWORD` in `compose.yaml`: the server then asks for it (HTTP Basic auth, any user name). Without a password, anyone who can reach the port can read and change your notes. Put it behind HTTPS (a reverse proxy or Tailscale) before exposing it beyond your network, since Basic auth sends the password with every request.
+The web port listens on `127.0.0.1:8765` only. Put an HTTPS reverse proxy in front of it, such as Caddy or `tailscale serve`. Session cookies are HTTPS-only while accounts are on.
+
+Signups start closed. Open them in the admin at `/admin/` under "Server settings", and change a user's storage quota (500 MB by default) on their page there. New users confirm their email with a code that Penlift mails them. Without `PENLIFT_SMTP_URL` the mail goes to the log instead (`docker compose logs web`), which is enough for a server only you use.
+
+The first admin takes over the notes that were already in `./data` from single-user mode.
+
+A Caddy site block for the server:
+
+```caddy
+notes.example.com {
+	reverse_proxy 127.0.0.1:8765
+}
+```
 
 | Variable | Effect |
 |---|---|
-| `PENLIFT_PASSWORD` | require this password |
+| `POSTGRES_PASSWORD` | Database password. Compose refuses to start without it. |
+| `PENLIFT_ACCOUNTS` | `on` (Compose's default) for signup and login, `off` for one user without a login |
+| `PENLIFT_SMTP_URL` | `smtp://user:password@host:587` (STARTTLS) or `smtps://user:password@host:465`. Without it, mail goes to the log. |
+| `PENLIFT_EMAIL_FROM` | Sender of account mail, for example `Penlift <penlift@example.com>` |
+| `PENLIFT_ALLOWED_HOSTS` | Comma-separated host names to answer to. Default: any. |
+| `PENLIFT_SECURE_COOKIES` | `off` to allow logins over plain HTTP. Default: `on` when accounts are on. |
+| `PENLIFT_CACHE_HOURS` | How long an unused page image or export stays in the cache, 72 by default |
+| `PENLIFT_IMAGE` | The image to run. Default `ghcr.io/jinrehacek/penlift:edge`, built from `main`. Tagged releases publish `:stable`. To run your own build: `docker build -t penlift:local .` and `PENLIFT_IMAGE=penlift:local`. |
+| `PENLIFT_DATA_DIR` | Notes folder on the host, `./data` by default |
+| `PENLIFT_PORT` | Host port on 127.0.0.1, 8765 by default |
+
+#### Without accounts
+
+`penlift serve`, or a single container, runs one user with no login:
+
+```sh
+docker run -p 8765:8765 -v ./data:/data -e PENLIFT_PASSWORD=... ghcr.io/jinrehacek/penlift:edge
+```
+
+Set `PENLIFT_PASSWORD` and the server asks for it (HTTP Basic auth, any user name). Without a password, anyone who can reach the port can read and change your notes. Put it behind HTTPS before exposing it beyond your network, since Basic auth sends the password with every request. Deleted notes move to `trash/` in the library folder. With accounts on, deleting a note removes its files at once.
+
+| Variable | Effect |
+|---|---|
+| `PENLIFT_PASSWORD` | require this password (ignored when accounts are on) |
 | `PENLIFT_TRUSTED_PROXY` | the reverse proxy's address, or `*` when only the proxy can reach the port. Required behind an HTTPS proxy: without it the server sees plain HTTP and refuses the browser's saves as cross-site. |
 | `PENLIFT_DATABASE_URL` | `postgres://user:password@host:5432/name`. Without it, SQLite in the data folder. |
 | `PENLIFT_SECRET_KEY` | signs cookies. Without it, a key is generated once into the data folder. |
-| `PENLIFT_ALLOWED_HOSTS` | comma-separated host names to answer to. Default: any. |
 
 The server is Django under waitress. It keeps `penlift.sqlite3` and `secret_key` next to the notes and updates the database schema itself at startup.
 
@@ -84,14 +122,18 @@ penlift export note.sdocx --pages 56-63
 
 The first run writes `note.ink.json` (the strokes) and `note.bg.pdf` (the document) next to the `.sdocx`. Later runs reuse `note.ink.json`, so edits carry into every export. Delete it to start over from the `.sdocx`.
 
+The pages are TypeScript, so a checkout needs [Node.js](https://nodejs.org/) to build them once: `npm ci && npm run build` writes `web/dist`. Docker images come with it built.
+
 Requires [uv](https://docs.astral.sh/uv/), poppler (`pdftocairo`, `pdftotext`) and the cairo headers, because pycairo has no Linux wheels and uv compiles it. On Debian or Ubuntu, install them with `sudo apt install poppler-utils libcairo2-dev pkg-config`. Then run `uv sync` once and start commands with `uv run`, for example `uv run ./penlift serve`.
 
 ## Development
 
 ```sh
 uv sync                    # install dependencies from uv.lock
-uv run lefthook install    # format and lint staged Python files on every commit
-uv run poe check           # what CI runs: formatting, lint, types, tests with coverage, workflow checks
+npm ci                     # TypeScript, esbuild and Biome
+uv run lefthook install    # format and lint staged Python and TypeScript files on every commit
+npm run watch              # rebuild web/dist on every change; restart `penlift serve` to pick up new files
+uv run poe check           # what CI runs: formatting, lint, types, TypeScript checks, tests with coverage, workflow checks
 uv run poe                 # list the other tasks
 ```
 

@@ -9,3 +9,5 @@ data/
 .venv/
 .coverage
 coverage.xml
+node_modules/
+web/dist/

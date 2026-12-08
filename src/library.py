@@ -4,12 +4,15 @@ Library layout (DIR, default ~/.local/share/penlift):
   notes/<id>/meta.json     {"id", "name", "created", "source"}
   notes/<id>/source.sdocx  (or source.pdf) as uploaded
   notes/<id>/note.ink.json, note.bg.pdf, note.images/, thumb.png
-  trash/<id>/              deleted notes are moved here, never removed
-  settings.json            editor settings shared by all notes (favorite pens, layout, marker look)
+  trash/<id>/              deleted notes are moved here, never removed (with accounts on, they are removed)
+  orphans/<id>/            accounts on: folders whose owner was deleted elsewhere, e.g. in the admin
+  settings.json            legacy editor settings, imported at startup
 """
 
+import contextlib
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -20,11 +23,14 @@ from functools import cached_property
 from pathlib import Path
 
 import pikepdf
+from django.db import DataError, transaction
 
 import ink as inkmod
 import outline
 import render
 import snap as snapmod
+from notes.models import Note as NoteRecord
+from notes.models import UserSettings
 from worker import Worker, cache_root, images, read_result
 from worker_task import page_png
 
@@ -33,6 +39,13 @@ MAX_UPLOAD = 300 * 1024 * 1024
 
 class BadUpload(ValueError):
     message = "only .sdocx and .pdf files"
+
+
+class QuotaExceeded(Exception):
+    message = "not enough storage left: delete some notes first"
+
+
+STORED = ("note.ink.json", "note.ink.json.orig")  # plus the uploaded source.*: what counts against a quota
 
 
 class Note:
@@ -77,6 +90,7 @@ class Note:
             return snapmod.text_lines(self.bg)
         path = self.cache / "text-lines.json"
         if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
             with self.worker.task("lines", self.id) as output:
                 (output / "result.json").replace(path)
         with path.open() as f:
@@ -89,6 +103,7 @@ class Note:
                 lock = self.locks.setdefault(out, threading.Lock())
             with lock:  # one render per image; different pages render in parallel
                 if not out.exists():
+                    out.parent.mkdir(parents=True, exist_ok=True)  # the cache purge may have removed it
                     if self.worker:
                         with self.worker.task("page", self.id, page=i, dpi=dpi) as output:
                             (output / "page.png").replace(out)
@@ -124,12 +139,11 @@ class Note:
         return str(self.export_dir / (" - ".join(safe_name(p) for p in [self.name, *parts]) + ".pdf"))
 
 
-def copy_images(output, d):
+def copy_images(output, folder):
     found = images(output)
-    if found:
-        os.makedirs(os.path.join(d, "note.images"), exist_ok=True)
+    os.makedirs(folder, exist_ok=True)  # even empty: a note's note.images/ marks that its images move
     for path in found:
-        shutil.copyfile(path, os.path.join(d, "note.images", path.name))
+        shutil.copyfile(path, os.path.join(folder, path.name))
 
 
 def safe_name(s):
@@ -138,8 +152,9 @@ def safe_name(s):
 
 
 class Library:
-    def __init__(self, data=None, single=None):
+    def __init__(self, data=None, single=None, *, accounts=False):
         self.data = data
+        self.accounts = accounts
         self.single = single  # id of the only note in `edit` mode
         self.notes = {}
         self.lock = threading.Lock()
@@ -156,22 +171,32 @@ class Library:
     def note_dir(self, nid):
         return os.path.join(self.root(), "notes", nid)
 
-    def meta(self, nid):
-        with open(os.path.join(self.note_dir(nid), "meta.json")) as f:
-            return json.load(f)
+    def owned_notes(self, owner_id):
+        return NoteRecord.objects.filter(owner_id=owner_id)
 
-    def get(self, nid):
+    def owned_note(self, nid, owner_id, *, for_update=False):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{12}", nid):
+            return None
+        notes = self.owned_notes(owner_id)
+        if for_update:
+            notes = notes.select_for_update()
+        return notes.filter(pk=nid).first()
+
+    def get(self, nid, owner_id):
+        if self.data is None:
+            return self.notes.get(nid)
         with self.lock:
+            record = self.owned_note(nid, owner_id)
+            if record is None:
+                return None
+            d = self.note_dir(nid)
+            if not os.path.isfile(os.path.join(d, "note.ink.json")):
+                return None
             if nid not in self.notes:
-                if (
-                    self.data is None
-                    or not re.fullmatch(r"[A-Za-z0-9_-]+", nid)
-                    or not os.path.isdir(self.note_dir(nid))
-                ):
-                    return None
-                d = self.note_dir(nid)
-                self.notes[nid] = Note(nid, os.path.join(d, "note.ink.json"), self.meta(nid)["name"], self.worker)
-            return self.notes[nid]
+                self.notes[nid] = Note(nid, os.path.join(d, "note.ink.json"), record.name, self.worker)
+            note = self.notes[nid]
+            note.name = record.name
+            return note
 
     def add_single(self, path):
         nid = "local"
@@ -180,22 +205,85 @@ class Library:
         self.single = nid
         return nid
 
-    def listing(self):
+    def listing(self, owner_id):
         out = []
-        for nid in os.listdir(os.path.join(self.root(), "notes")):
+        for record in self.owned_notes(owner_id):
             try:
-                m = self.meta(nid)
-                d = self.note_dir(nid)
-                ink_path = os.path.join(d, "note.ink.json")
-                st = os.stat(ink_path)
-                info = m.get("info") or {}
-                out.append({**m, "modified": st.st_mtime, **info})
-            except (OSError, ValueError):
+                modified = os.stat(os.path.join(self.note_dir(record.pk), "note.ink.json")).st_mtime
+            except OSError:
                 continue
+            out.append({**record.info, **record.metadata(), "modified": modified})
         out.sort(key=lambda m: -m["modified"])
         return out
 
-    def upload(self, filename, data):
+    def adopt(self, owner_id):
+        existing = set(NoteRecord.objects.values_list("pk", flat=True))
+        for nid in os.listdir(os.path.join(self.root(), "notes")):
+            if nid in existing or not re.fullmatch(r"[A-Za-z0-9_-]{12}", nid):
+                continue
+            d = self.note_dir(nid)
+            try:
+                with open(os.path.join(d, "meta.json")) as f:
+                    meta = json.load(f)
+                name, created, source = meta["name"], meta["created"], meta["source"]
+                info = meta.get("info") or {}
+                if (
+                    not isinstance(name, str)
+                    or not isinstance(source, str)
+                    or not isinstance(created, (float, int))
+                    or not math.isfinite(created)
+                    or not isinstance(info, dict)
+                ):
+                    continue
+                ink_path = os.path.join(d, "note.ink.json")
+                ink = inkmod.load(ink_path)
+                if not isinstance(ink["pages"], list) or not os.path.isfile(inkmod.background_path(ink_path, ink)):
+                    continue
+                json.dumps(info, allow_nan=False)
+                NoteRecord.objects.get_or_create(
+                    pk=nid,
+                    defaults={"owner_id": owner_id, "name": name, "created": created, "source": source, "info": info},
+                )
+            except (OSError, ValueError, TypeError, KeyError, OverflowError, DataError):
+                continue
+        if os.path.isfile(self.settings_path()) and not UserSettings.objects.filter(user_id=owner_id).exists():
+            settings = self.file_settings(default=None)
+            if isinstance(settings, dict):
+                try:
+                    json.dumps(settings, allow_nan=False)
+                    UserSettings.objects.get_or_create(user_id=owner_id, defaults={"data": settings})
+                except (ValueError, DataError):
+                    pass
+
+    def note_bytes(self, nid, source):
+        total = 0
+        for name in (source, *STORED):
+            with contextlib.suppress(OSError):
+                total += os.stat(os.path.join(self.note_dir(nid), name)).st_size
+        return total
+
+    def usage(self, owner_id):
+        """Bytes the user stores: uploaded originals and ink."""
+        notes = self.owned_notes(owner_id).values_list("pk", "source")
+        return sum(self.note_bytes(nid, source) for nid, source in notes)
+
+    def set_aside_orphans(self):
+        """Move note folders that no database row owns to orphans/, out of reach of every user."""
+        known = set(NoteRecord.objects.values_list("pk", flat=True))
+        for nid in os.listdir(os.path.join(self.root(), "notes")):
+            if nid in known or not re.fullmatch(r"[A-Za-z0-9_-]{12}", nid):
+                continue
+            dest = os.path.join(self.root(), "orphans", nid)
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            shutil.move(self.note_dir(nid), dest)
+
+    def write_meta(self, record):
+        path = os.path.join(self.note_dir(record.pk), "meta.json")
+        with open(path + ".tmp", "w") as f:
+            json.dump(record.metadata(), f)
+        os.replace(path + ".tmp", path)
+
+    def upload(self, filename, data, owner_id, quota=None):
         if self.worker is None:
             raise RuntimeError("single-note mode has no library folder")
         ext = os.path.splitext(filename)[1].lower()
@@ -212,19 +300,18 @@ class Library:
                 info = read_result(output)
                 for artifact in ("note.ink.json", "note.bg.pdf", "thumb.png"):
                     shutil.copyfile(output / artifact, os.path.join(d, artifact))
-                copy_images(output, d)
+                copy_images(output, os.path.join(d, "note.images"))
+            if quota is not None and self.usage(owner_id) + self.note_bytes(nid, os.path.basename(src)) > quota:
+                raise QuotaExceeded
             name = os.path.splitext(os.path.basename(filename))[0]
             name = re.sub(r"_\d{6}_\d{6}( \(\d+\))?$", "", name)  # Samsung's export timestamp, browser " (1)"
-            meta = {
-                "id": nid,
-                "name": name,
-                "created": time.time(),
-                "source": os.path.basename(src),
-                "info": info,
-                "images": True,  # placed images are objects in the ink, not painted into the background
-            }
-            with open(os.path.join(d, "meta.json"), "w") as f:
-                json.dump(meta, f)
+            record = NoteRecord(
+                id=nid, owner_id=owner_id, name=name, created=time.time(), source=os.path.basename(src), info=info
+            )
+            # Claim the ID before startup adoption can see the metadata file.
+            with transaction.atomic():
+                record.save(force_insert=True)
+                self.write_meta(record)
         except Exception:
             shutil.rmtree(d, ignore_errors=True)
             raise
@@ -233,11 +320,14 @@ class Library:
     def lift_images(self, nid):
         """Notes imported before images could move have them painted into the background. Import the kept
         source again, then take its plain background and its images; the note's own strokes stay. The old
-        background and ink are kept as *.pre-images. Returns how many images were lifted, None if none were."""
-        d, m = self.note_dir(nid), self.meta(nid)
-        if self.worker is None or m.get("images") or m.get("source") != "source.sdocx":
+        background and ink are kept as *.pre-images. A note.images/ folder marks a note whose images move.
+        Returns how many images were lifted, None if none were."""
+        d = self.note_dir(nid)
+        if self.worker is None or os.path.isdir(os.path.join(d, "note.images")):
             return None
-        ink_path = os.path.join(d, "note.ink.json")
+        if not os.path.isfile(os.path.join(d, "source.sdocx")):
+            return None
+        ink_path, folder = os.path.join(d, "note.ink.json"), os.path.join(d, "note.images")
         with self.lock, self.worker.task("import", nid, ext=".sdocx") as output:
             self.notes.pop(nid, None)
             fresh, ink = inkmod.load(output / "note.ink.json"), inkmod.load(ink_path)
@@ -248,32 +338,43 @@ class Library:
                 for name in ("note.bg.pdf", "note.ink.json"):
                     if not os.path.exists(os.path.join(d, name + ".pre-images")):
                         shutil.copyfile(os.path.join(d, name), os.path.join(d, name + ".pre-images"))
-                copy_images(output, d)
+                shutil.rmtree(folder + ".tmp", ignore_errors=True)  # left by an interrupted run
+                copy_images(output, folder + ".tmp")
                 for page, new in zip(ink["pages"], fresh["pages"], strict=True):
                     if new.get("images"):
                         page["images"] = page.get("images", []) + new["images"]
                 shutil.copyfile(output / "note.bg.pdf", os.path.join(d, "note.bg.pdf.tmp"))
                 os.replace(os.path.join(d, "note.bg.pdf.tmp"), os.path.join(d, "note.bg.pdf"))
                 inkmod.save(ink, ink_path)
-            m["images"] = True
-            with open(os.path.join(d, "meta.json.tmp"), "w") as f:
-                json.dump(m, f)
-            os.replace(os.path.join(d, "meta.json.tmp"), os.path.join(d, "meta.json"))
+                os.replace(folder + ".tmp", folder)  # last: the folder marks the note as done
+            else:
+                os.makedirs(folder, exist_ok=True)
         return n or None
 
-    def rename(self, nid, name):
-        m = self.meta(nid)
-        m["name"] = name.strip()[:200] or m["name"]
-        with open(os.path.join(self.note_dir(nid), "meta.json"), "w") as f:
-            json.dump(m, f)
-        if nid in self.notes:
-            self.notes[nid].name = m["name"]
+    def rename(self, nid, owner_id, name):
+        with self.lock, transaction.atomic():
+            record = self.owned_note(nid, owner_id, for_update=True)
+            if record is None or not os.path.isdir(self.note_dir(nid)):
+                return False
+            record.name = name.strip()[:200] or record.name
+            record.save(update_fields=["name"])
+            self.write_meta(record)
+        return True
 
-    def trash(self, nid):
-        os.makedirs(os.path.join(self.root(), "trash"), exist_ok=True)
-        with self.lock:
+    def trash(self, nid, owner_id):
+        with self.lock, transaction.atomic():
+            record = self.owned_note(nid, owner_id, for_update=True)
+            if record is None or not os.path.isdir(self.note_dir(nid)):
+                return False
+            record.delete()
+            if self.accounts:  # nobody but the operator could restore it, and the user asked for it to be gone
+                shutil.rmtree(self.note_dir(nid))
+            else:
+                dest = os.path.join(self.root(), "trash", nid)
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                shutil.move(self.note_dir(nid), dest)
             self.notes.pop(nid, None)
-            shutil.move(self.note_dir(nid), os.path.join(self.root(), "trash", nid))
+        return True
 
     # --- settings (favorite pens etc.) ---
     def settings_path(self):
@@ -281,14 +382,23 @@ class Library:
         os.makedirs(base, exist_ok=True)
         return os.path.join(base, "settings.json")
 
-    def settings(self):
+    def file_settings(self, *, default=None):
         try:
             with open(self.settings_path()) as f:
                 return json.load(f)
         except (OSError, ValueError):
-            return {}
+            return default
 
-    def save_settings(self, s):
+    def settings(self, owner_id):
+        if self.data is None:
+            return self.file_settings(default={})
+        row = UserSettings.objects.filter(user_id=owner_id).first()
+        return row.data if row else {}
+
+    def save_settings(self, owner_id, s):
+        if self.data is not None:
+            UserSettings.objects.update_or_create(user_id=owner_id, defaults={"data": s})
+            return
         p = self.settings_path()
         with open(p + ".tmp", "w") as f:
             json.dump(s, f)

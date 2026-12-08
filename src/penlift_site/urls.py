@@ -1,8 +1,13 @@
-from django.urls import path, re_path
+from django.contrib import admin
+from django.urls import include, path, re_path
 
 from . import views
 
 NOTE = r"^n/(?P<nid>[A-Za-z0-9_-]+)/"
+
+# The admin signs in through Penlift's own login page, which knows about email verification.
+admin.site.login = views.admin_login
+admin.site.site_header = admin.site.site_title = "Penlift admin"
 
 urlpatterns = [
     path("", views.index),
@@ -10,6 +15,15 @@ urlpatterns = [
     re_path(r"^(?P<name>icon-(192|512|maskable)\.png)$", views.icon_png),
     path("manifest.webmanifest", views.manifest),
     path("sw.js", views.service_worker),
+    path("login", views.account_page),
+    path("signup", views.account_page),
+    path("verify", views.account_page),
+    path("reset", views.account_page),
+    path("account", views.account_page),
+    path("_allauth/", include("allauth.headless.urls")),
+    path("admin/", admin.site.urls),
+    path("api/account", views.account),
+    path("api/account/remember", views.remember),
     path("api/notes", views.notes),
     path("api/settings", views.settings),
     path("api/upload", views.upload),

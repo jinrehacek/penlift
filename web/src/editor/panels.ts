@@ -1,0 +1,145 @@
+// biome-ignore-all lint/style/noNonNullAssertion: values the inline script also took as present: set by init(), or checked by the caller
+// biome-ignore-all lint/style/useTemplate: code moved as is from editor.html
+import { $ } from "../common";
+import { pages } from "./state";
+import { LAYOUT, saveLayout } from "./tools";
+import type { Edge, Layout } from "./types";
+import { zoomMode, zoomTo } from "./zoom";
+
+// ---------- dockable panels: toolbar and favorites dock snap to any edge ----------
+const EDGES: Edge[] = ["top", "bottom", "left", "right"];
+export let OCC: Record<Edge, number> = { top: 0, bottom: 0, left: 0, right: 0 };
+const isSide = (e: Edge) => e === "left" || e === "right";
+export function placePop(pop: HTMLElement, r: DOMRect) {
+  // open beside the anchor, away from the edge the toolbar sits on
+  const w = pop.offsetWidth,
+    h = pop.offsetHeight,
+    e = LAYOUT.bar;
+  let x = r.left + r.width / 2 - w / 2,
+    y = r.bottom + 10;
+  if (e === "bottom") y = r.top - h - 10;
+  if (e === "left") {
+    x = r.right + 10;
+    y = r.top + r.height / 2 - h / 2;
+  }
+  if (e === "right") {
+    x = r.left - w - 10;
+    y = r.top + r.height / 2 - h / 2;
+  }
+  pop.style.left = Math.max(8, Math.min(innerWidth - w - 8, x)) + "px";
+  pop.style.top = Math.max(8, Math.min(innerHeight - h - 8, y)) + "px";
+}
+function place(el: HTMLElement, edge: Edge, off: number) {
+  Object.assign(el.style, { left: "", right: "", top: "", bottom: "", transform: "" });
+  el.style[edge] = 10 + off + "px";
+  if (isSide(edge)) {
+    el.style.top = "50%";
+    el.style.transform = "translateY(-50%)";
+  } else {
+    el.style.left = "50%";
+    el.style.transform = "translateX(-50%)";
+  }
+}
+export function layoutPanels() {
+  const bar = $("#bar"),
+    dock = $("#dock");
+  bar.classList.toggle("vert", isSide(LAYOUT.bar));
+  dock.classList.toggle("horiz", !isSide(LAYOUT.dock));
+  const thick = (el: HTMLElement, e: Edge) => (isSide(e) ? el.offsetWidth : el.offsetHeight);
+  const showDock = !document.body.classList.contains("nodock");
+  const stacked = LAYOUT.dock === LAYOUT.bar;
+  place(bar, LAYOUT.bar, 0);
+  place(dock, LAYOUT.dock, stacked ? thick(bar, LAYOUT.bar) + 8 : 0);
+  // keep pages, chapters sidebar and toast clear of the panels
+  OCC = { top: 0, bottom: 0, left: 0, right: 0 };
+  const occ = OCC;
+  occ[LAYOUT.bar] += thick(bar, LAYOUT.bar) + 10;
+  if (showDock) occ[LAYOUT.dock] += thick(dock, LAYOUT.dock) + (stacked ? 8 : 10);
+  const root = $("#pages");
+  root.style.paddingTop = 16 + occ.top + "px";
+  root.style.paddingLeft = 24 + occ.left + "px";
+  root.style.paddingRight = 24 + occ.right + "px";
+  // the sidebar only makes room for a top/bottom panel that actually sits above/below it
+  const toc = $("#toc"),
+    tocL = 10 + occ.left,
+    tocR = tocL + 300;
+  let top = 10,
+    bottom = 10;
+  for (const [el, e, on] of [
+    [bar, LAYOUT.bar, true],
+    [dock, LAYOUT.dock, showDock],
+  ] as [HTMLElement, Edge, boolean][]) {
+    if (!on || isSide(e)) continue;
+    const r = el.getBoundingClientRect();
+    if (r.left > tocR + 8 || r.right < tocL - 8) continue;
+    if (e === "top") top = Math.max(top, r.bottom + 8);
+    else bottom = Math.max(bottom, innerHeight - r.top + 8);
+  }
+  toc.style.left = tocL + "px";
+  toc.style.top = top + "px";
+  toc.style.bottom = bottom + "px";
+  $("#status").style.bottom = 14 + occ.bottom + "px";
+  $("#status").style.right = 14 + occ.right + "px";
+  if (zoomMode && pages.length) zoomTo(zoomMode); // fit modes follow the free space
+}
+function nearestEdge(x: number, y: number) {
+  const d: Record<Edge, number> = { top: y, bottom: innerHeight - y, left: x, right: innerWidth - x };
+  return EDGES.reduce((a, b) => (d[a] <= d[b] ? a : b));
+}
+function showHint(edge: Edge) {
+  const h = $("#edgehint"),
+    t = 64;
+  Object.assign(h.style, { left: "8px", top: "8px", width: innerWidth - 16 + "px", height: innerHeight - 16 + "px" });
+  if (edge === "top") h.style.height = t + "px";
+  if (edge === "bottom") {
+    h.style.top = innerHeight - 8 - t + "px";
+    h.style.height = t + "px";
+  }
+  if (edge === "left") h.style.width = t + "px";
+  if (edge === "right") {
+    h.style.left = innerWidth - 8 - t + "px";
+    h.style.width = t + "px";
+  }
+  h.classList.add("on");
+}
+function makeDraggable(panel: HTMLElement, key: keyof Layout) {
+  const grip = panel.querySelector<HTMLElement>(".grip")!;
+  grip.onpointerdown = (e) => {
+    e.preventDefault();
+    grip.setPointerCapture(e.pointerId);
+    const r = panel.getBoundingClientRect(),
+      dx = e.clientX - r.left,
+      dy = e.clientY - r.top;
+    panel.classList.add("dragging-panel");
+    let edge = LAYOUT[key];
+    grip.onpointermove = (ev) => {
+      Object.assign(panel.style, {
+        left: ev.clientX - dx + "px",
+        top: ev.clientY - dy + "px",
+        right: "",
+        bottom: "",
+        transform: "none",
+      });
+      edge = nearestEdge(ev.clientX, ev.clientY);
+      showHint(edge);
+    };
+    grip.onpointerup = () => {
+      grip.onpointermove = grip.onpointerup = null;
+      panel.classList.remove("dragging-panel");
+      $("#edgehint").classList.remove("on");
+      LAYOUT[key] = edge;
+      layoutPanels();
+      saveLayout();
+    };
+  };
+}
+export function bindPanels() {
+  makeDraggable($("#bar"), "bar");
+  makeDraggable($("#dock"), "dock");
+  $("#dockpin").onclick = () => {
+    LAYOUT.dock = LAYOUT.dock === LAYOUT.bar ? (LAYOUT.bar === "right" ? "left" : "right") : LAYOUT.bar;
+    layoutPanels();
+    saveLayout();
+  };
+  addEventListener("resize", () => layoutPanels());
+}

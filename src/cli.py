@@ -6,6 +6,7 @@
   penlift serve  [--data DIR] [--host 0.0.0.0]     note library: upload, open, edit, export
   penlift worker [--data DIR] [--host 127.0.0.1]   internal note processing service
   penlift edit   note.sdocx [--port 8765]           browser editor for one file (no library)
+  penlift admin  EMAIL                              create an admin account (PENLIFT_ACCOUNTS=on)
   penlift extract note.sdocx                        write note.ink.json + note.bg.pdf only
   penlift lift-images [--data DIR]                  make images movable in notes imported before
 
@@ -14,6 +15,7 @@ edits made in the editor (or by script) carry into every export.
 """
 
 import argparse
+import json
 import os
 import sys
 
@@ -69,6 +71,10 @@ def main():
     w.add_argument("--data", help="library folder (default ~/.local/share/penlift, or $PENLIFT_DATA)")
     w.add_argument("--host", default="127.0.0.1")
     w.add_argument("--port", type=int, default=8766)
+    ad = sub.add_parser("admin", help="create an admin account (for PENLIFT_ACCOUNTS=on)")
+    ad.add_argument("email")
+    ad.add_argument("--data", help="library folder (default ~/.local/share/penlift, or $PENLIFT_DATA)")
+    ad.add_argument("--password-file", help="read the password from this file instead of asking")
     d = sub.add_parser("edit")
     d.add_argument("src")
     d.add_argument("--port", type=int, default=8765)
@@ -142,18 +148,36 @@ def main():
             + (["--no-open"] if a.no_open else [])
         )
     elif a.cmd == "lift-images":
-        from library import Library
-        from worker import WorkerError, data_root
+        if a.data:
+            os.environ["PENLIFT_DATA"] = os.path.abspath(a.data)
+        import serve
 
-        lib = Library(a.data or data_root())
-        for m in lib.listing():
+        serve.setup()
+        from django.conf import settings
+
+        from library import Library
+        from worker import WorkerError
+
+        lib = Library(str(settings.DATA_DIR))
+        for nid in sorted(os.listdir(os.path.join(lib.root(), "notes"))):
             try:
-                n = lib.lift_images(m["id"])
+                with open(os.path.join(lib.note_dir(nid), "meta.json")) as f:
+                    name = json.load(f)["name"]
+            except (OSError, ValueError, KeyError):
+                continue
+            try:
+                n = lib.lift_images(nid)
             except (WorkerError, ValueError) as exc:
-                print(f"{m['name']}: skipped ({exc})")
+                print(f"{name}: skipped ({exc})")
                 continue
             if n:
-                print(f"{m['name']}: {n} images now movable")
+                print(f"{name}: {n} images now movable")
+    elif a.cmd == "admin":
+        if a.data:
+            os.environ["PENLIFT_DATA"] = os.path.abspath(a.data)
+        import serve
+
+        serve.admin_main(a.email, a.password_file)
     elif a.cmd == "worker":
         from worker import data_root, serve
 

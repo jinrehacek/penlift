@@ -6,3 +6,5 @@ work
 .ruff_cache
 .pytest_cache
 .coverage
+node_modules
+web/dist
