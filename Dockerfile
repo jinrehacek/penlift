@@ -13,7 +13,7 @@ COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-install-project
 
 # Frontend stage: esbuild bundles the TypeScript into web/dist. Node stays out of the runtime image.
-FROM docker.io/library/node:24-trixie-slim AS web
+FROM docker.io/library/node:25-trixie-slim AS web
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts --no-audit --no-fund
