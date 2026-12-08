@@ -1,7 +1,7 @@
 // biome-ignore-all lint/complexity/useOptionalChain: code moved as is from editor.html
 // biome-ignore-all lint/style/useTemplate: code moved as is from editor.html
 import { PEN_GAIN, PRESSURE_MIX, S } from "./state";
-import type { Pt, Stroke } from "./types";
+import type { PlacedImage, Pt, Stroke } from "./types";
 
 // ---------- geometry ----------
 export function bbox(s: { pts: Pt[] }) {
@@ -67,6 +67,57 @@ export function hitTest(pi: number, x: number, y: number, tol: number) {
   }
   return best || bestHl;
 }
+// placed images, drawn above the highlights and under the pen ink
+export const imagesOf = (pi: number): PlacedImage[] => S.INK.pages[pi].images || [];
+function hitImage(pi: number, x: number, y: number) {
+  const L = imagesOf(pi);
+  for (let k = L.length - 1; k >= 0; k--) {
+    const b = L[k].bbox;
+    if (x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]) return L[k];
+  }
+  return null;
+}
+/** What a selecting click picks, top first as drawn: pen ink, then images, then highlights. */
+export function hitItem(pi: number, x: number, y: number, tol: number): { id: string } | null {
+  const s = hitTest(pi, x, y, tol);
+  return s && s.tool !== "highlighter" ? s : hitImage(pi, x, y) || s;
+}
+// one selected image gets a handle at each corner (0 top left, clockwise); dragging one scales it
+// from the opposite corner, keeping its aspect ratio unless Shift is held
+export const CORNERS = [
+  [0, 1],
+  [2, 1],
+  [2, 3],
+  [0, 3],
+];
+export function resizedBox(b: number[], corner: number, x: number, y: number, free: boolean) {
+  const sx = corner === 1 || corner === 2 ? 1 : -1,
+    sy = corner >= 2 ? 1 : -1;
+  const ax = sx > 0 ? b[0] : b[2],
+    ay = sy > 0 ? b[1] : b[3]; // the corner that stays put
+  const w0 = b[2] - b[0],
+    h0 = b[3] - b[1],
+    MIN = 8;
+  let w = Math.max(MIN, sx * (x - ax)),
+    h = Math.max(MIN, sy * (y - ay));
+  if (!free) {
+    const k = Math.max(w / w0, h / h0, MIN / Math.min(w0, h0));
+    w = w0 * k;
+    h = h0 * k;
+  }
+  const ex = ax + sx * w,
+    ey = ay + sy * h,
+    r = (v: number) => +v.toFixed(2);
+  return [r(Math.min(ax, ex)), r(Math.min(ay, ey)), r(Math.max(ax, ex)), r(Math.max(ay, ey))];
+}
+/** Share of a box's area for which inside(x, y) holds, on an 8 x 8 grid. */
+export function areaShare(b: number[], inside: (x: number, y: number) => boolean) {
+  let n = 0;
+  for (let i = 0; i < 8; i++)
+    for (let j = 0; j < 8; j++)
+      if (inside(b[0] + ((b[2] - b[0]) * (i + 0.5)) / 8, b[1] + ((b[3] - b[1]) * (j + 0.5)) / 8)) n++;
+  return n / 64;
+}
 // ray casting; the loop closes from its last point back to its first
 function inPoly(P: Pt[], x: number, y: number) {
   let inside = false;
@@ -106,7 +157,12 @@ export function lassoIds(pi: number, P: Pt[]) {
       const q = bbox(s);
       return q[0] <= b[2] && q[2] >= b[0] && q[1] <= b[3] && q[3] >= b[1] && insideShare(s, P) >= 0.5;
     })
-    .map((s) => s.id);
+    .map((s) => s.id)
+    .concat(
+      imagesOf(pi)
+        .filter((im) => areaShare(im.bbox, (x, y) => inPoly(P, x, y)) >= 0.5)
+        .map((im) => im.id),
+    );
 }
 export function cleanPts(pts: Pt[], minD: number) {
   const out = [pts[0]];

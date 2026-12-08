@@ -11,6 +11,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 
 import cache
+import ink as inkmod
 import snap as snapmod
 from library import MAX_UPLOAD, BadUpload, QuotaExceeded
 from worker import DPIS, MESSAGES, WorkerError
@@ -327,6 +328,23 @@ def page_image(request, note, page):
     cache.touch(f.name)
     response = FileResponse(f, content_type="image/png")
     del response["Content-Disposition"]
+    return response
+
+
+@require_GET
+@with_note
+def image(request, note, name):
+    base = os.path.realpath(note.images)
+    path = inkmod.image_path(base, name)
+    if path is None:
+        return not_found()
+    path = os.path.realpath(path)
+    # only files directly inside the note's image folder: no symlinks out
+    if not path.startswith(base + os.sep) or os.path.dirname(path) != base or not os.path.isfile(path):
+        return not_found()
+    response = FileResponse(open(path, "rb"), content_type="image/png")  # noqa: SIM115
+    del response["Content-Disposition"]
+    response["Cache-Control"] = "max-age=31536000, immutable"  # the name is a hash of the content
     return response
 
 

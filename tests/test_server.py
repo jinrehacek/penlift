@@ -5,6 +5,7 @@ token the way the pages do.
 """
 
 import base64
+import hashlib
 import http.client
 import io
 import json
@@ -583,6 +584,81 @@ def test_behind_an_https_proxy(start, tmp_path, monkeypatch):
     c = start(data=str(tmp_path / "b"))
     assert c.post("/api/settings", b'{"a": 1}', headers=proxied).status == 200
     assert c.json("GET", "/api/settings") == (200, {"a": 1})
+
+
+def red_png(folder):
+    """A 20 x 10 opaque red PNG in folder, named the way an import names it."""
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGBA", (20, 10), (255, 0, 0, 255)).save(buf, "PNG")
+    name = hashlib.sha256(buf.getvalue()).hexdigest()[:16] + ".png"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / name).write_bytes(buf.getvalue())
+    return name
+
+
+def pixel(pdf_bytes, x, y, tmp_path):
+    """The RGB color at (x, y) PDF points from the top left of page 1, rendered at 72 dpi."""
+    from PIL import Image
+
+    (tmp_path / "export.pdf").write_bytes(pdf_bytes)
+    subprocess.run(
+        [
+            "pdftocairo",
+            "-png",
+            "-r",
+            "72",
+            "-singlefile",
+            "-f",
+            "1",
+            "-l",
+            "1",
+            tmp_path / "export.pdf",
+            tmp_path / "page",
+        ],
+        check=True,
+    )
+    with Image.open(tmp_path / "page.png") as im:
+        return im.convert("RGB").getpixel((x, y))
+
+
+def test_placed_images_move_and_resize_in_the_export(lib, note, tmp_path):
+    name = red_png(tmp_path / "data" / "notes" / note / "note.images")
+    r = lib.get(f"/n/{note}/img/{name}")
+    assert (r.status, r.headers["Content-Type"]) == (200, "image/png")
+    assert r.headers["Cache-Control"] == "max-age=31536000, immutable"
+    for bad in ("img/0123456789abcdef.png", "img/..%2Fmeta.json", "img/note.bg.pdf", f"img/{name[:-4]}"):
+        assert lib.get(f"/n/{note}/{bad}").status == 404, bad
+
+    ink = lib.json("GET", f"/n/{note}/ink")[1]["ink"]
+    # the page is 595 pt wide and 1440 ink units: this box is 41-165 x 41-103 pt
+    image = {"id": "a", "file": name, "bbox": [100, 100, 400, 250]}
+    ink["pages"][0]["images"] = [image, {"id": "b", "file": "../../meta.json", "bbox": [0, 0, 50, 50]}]
+    assert lib.json("POST", f"/n/{note}/ink", ink) == (200, {"saved": True})
+    body = lib.json("POST", f"/n/{note}/export", {})[1]
+    pdf = lib.get(f"/n/{note}/{body['url']}").data
+    assert pixel(pdf, 103, 72, tmp_path) == (255, 0, 0)
+
+    image["bbox"] = [800, 1000, 1100, 1150]  # 330-454 x 413-475 pt
+    assert lib.json("POST", f"/n/{note}/ink", ink) == (200, {"saved": True})
+    pdf = lib.get(f"/n/{note}/{lib.json('POST', f'/n/{note}/export', {})[1]['url']}").data
+    assert pixel(pdf, 103, 72, tmp_path) != (255, 0, 0)
+    assert pixel(pdf, 392, 444, tmp_path) == (255, 0, 0)
+
+    image["bbox"] = [800, 1000, 1400, 1300]  # resized: 330-578 x 413-537 pt
+    assert lib.json("POST", f"/n/{note}/ink", ink) == (200, {"saved": True})
+    pdf = lib.get(f"/n/{note}/{lib.json('POST', f'/n/{note}/export', {})[1]['url']}").data
+    assert pixel(pdf, 550, 520, tmp_path) == (255, 0, 0)
+
+
+def test_import_images_are_checked(tmp_path):
+    folder = tmp_path / "note.images"
+    name = red_png(folder)
+    assert worker.images(tmp_path) == [folder / name]
+    (folder / "evil.png").symlink_to(folder / name)
+    with pytest.raises(worker.WorkerError):
+        worker.images(tmp_path)
 
 
 def test_cache_purge_keeps_recent_files(tmp_path):

@@ -2,8 +2,8 @@
 // biome-ignore-all lint/style/noNonNullAssertion: values the inline script also took as present: set by init(), or checked by the caller
 // biome-ignore-all lint/style/useTemplate: code moved as is from editor.html
 import { $, post } from "../common";
-import { sel } from "./edits";
-import { bbox, cleanPts, curveD, renderWidth } from "./geometry";
+import { sel, soleImage } from "./edits";
+import { bbox, CORNERS, cleanPts, curveD, imagesOf, renderWidth } from "./geometry";
 import {
   el,
   FOUNTAIN_OUTLINE_STEP,
@@ -17,7 +17,7 @@ import {
   S,
   snapMode,
 } from "./state";
-import type { DrawDrag, LiveStroke, Page, Pt, Stroke } from "./types";
+import type { DrawDrag, LiveStroke, Page, PlacedImage, Pt, Stroke } from "./types";
 
 // ---------- drawing ----------
 export function highlighterPaths(pts: Pt[], w: number) {
@@ -178,11 +178,42 @@ function outlineD(s: Stroke) {
   }
   return d;
 }
+function drawImage(g: Element, im: PlacedImage) {
+  const [x0, y0, x1, y1] = im.bbox;
+  return el(
+    "image",
+    {
+      "data-id": im.id,
+      href: "img/" + im.file,
+      x: x0,
+      y: y0,
+      width: x1 - x0,
+      height: y1 - y0,
+      preserveAspectRatio: "none",
+    },
+    g,
+  );
+}
+/** Show an image's box while it is being resized, without redrawing the page. */
+export function placeImage(pg: Page, im: PlacedImage) {
+  const node = pg.gImg.querySelector(`[data-id="${CSS.escape(im.id)}"]`),
+    b = im.bbox;
+  if (node)
+    for (const [k, v] of [
+      ["x", b[0]],
+      ["y", b[1]],
+      ["width", b[2] - b[0]],
+      ["height", b[3] - b[1]],
+    ] as const)
+      node.setAttribute(k, String(v));
+}
 export function renderPage(pi: number) {
   const pg = pages[pi],
     strokes = S.INK.pages[pi].strokes;
   pg.gHl.replaceChildren();
+  pg.gImg.replaceChildren();
   pg.gPen.replaceChildren();
+  for (const im of imagesOf(pi)) drawImage(pg.gImg, im);
   if (pg.gPaper) pg.gPaper.replaceChildren();
   const groups = new Map<string, SVGGElement>();
   for (const s of strokes) {
@@ -240,6 +271,45 @@ export function renderSelection(dx = 0, dy = 0) {
       );
     }
     B = [Math.min(B[0], b[0]), Math.min(B[1], b[1]), Math.max(B[2], b[2]), Math.max(B[3], b[3])];
+  }
+  for (const im of imagesOf(sel.page)) {
+    if (!sel.ids.has(im.id)) continue;
+    const b = im.bbox;
+    el(
+      "rect",
+      {
+        x: b[0],
+        y: b[1],
+        width: b[2] - b[0],
+        height: b[3] - b[1],
+        fill: "none",
+        style: "stroke:var(--sel)",
+        "stroke-width": 5,
+        "vector-effect": "non-scaling-stroke",
+        ...tr,
+      },
+      ui,
+    );
+    B = [Math.min(B[0], b[0]), Math.min(B[1], b[1]), Math.max(B[2], b[2]), Math.max(B[3], b[3])];
+  }
+  const one = soleImage();
+  if (one) {
+    const h = (10 * S.PW) / pg.svg.clientWidth; // 10 px on screen
+    for (const [i, j] of CORNERS)
+      el(
+        "rect",
+        {
+          x: one.bbox[i] - h / 2,
+          y: one.bbox[j] - h / 2,
+          width: h,
+          height: h,
+          style: "fill:var(--bar);stroke:var(--accent)",
+          "stroke-width": 1.5,
+          "vector-effect": "non-scaling-stroke",
+          ...tr,
+        },
+        ui,
+      );
   }
   el(
     "rect",

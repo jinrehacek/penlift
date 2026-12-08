@@ -3,7 +3,7 @@
 Library layout (DIR, default ~/.local/share/penlift):
   notes/<id>/meta.json     {"id", "name", "created", "source"}
   notes/<id>/source.sdocx  (or source.pdf) as uploaded
-  notes/<id>/note.ink.json, note.bg.pdf, thumb.png
+  notes/<id>/note.ink.json, note.bg.pdf, note.images/, thumb.png
   trash/<id>/              deleted notes are moved here, never removed (with accounts on, they are removed)
   orphans/<id>/            accounts on: folders whose owner was deleted elsewhere, e.g. in the admin
   settings.json            legacy editor settings, imported at startup
@@ -31,7 +31,7 @@ import render
 import snap as snapmod
 from notes.models import Note as NoteRecord
 from notes.models import UserSettings
-from worker import Worker, cache_root, read_result
+from worker import Worker, cache_root, images, read_result
 from worker_task import page_png
 
 MAX_UPLOAD = 300 * 1024 * 1024
@@ -64,6 +64,7 @@ class Note:
         self.cache = cache / "notes" / key
         self.cache.mkdir(parents=True, exist_ok=True)
         self.export_dir = self.cache / "exports" if worker else Path(path).resolve().parent
+        self.images = inkmod.images_dir(path)
         self.locks = {}
         self.guard = threading.Lock()
 
@@ -136,6 +137,13 @@ class Note:
 
     def _export_path(self, parts):
         return str(self.export_dir / (" - ".join(safe_name(p) for p in [self.name, *parts]) + ".pdf"))
+
+
+def copy_images(output, folder):
+    found = images(output)
+    os.makedirs(folder, exist_ok=True)  # even empty: a note's note.images/ marks that its images move
+    for path in found:
+        shutil.copyfile(path, os.path.join(folder, path.name))
 
 
 def safe_name(s):
@@ -292,6 +300,7 @@ class Library:
                 info = read_result(output)
                 for artifact in ("note.ink.json", "note.bg.pdf", "thumb.png"):
                     shutil.copyfile(output / artifact, os.path.join(d, artifact))
+                copy_images(output, os.path.join(d, "note.images"))
             if quota is not None and self.usage(owner_id) + self.note_bytes(nid, os.path.basename(src)) > quota:
                 raise QuotaExceeded
             name = os.path.splitext(os.path.basename(filename))[0]
@@ -307,6 +316,40 @@ class Library:
             shutil.rmtree(d, ignore_errors=True)
             raise
         return nid
+
+    def lift_images(self, nid):
+        """Notes imported before images could move have them painted into the background. Import the kept
+        source again, then take its plain background and its images; the note's own strokes stay. The old
+        background and ink are kept as *.pre-images. A note.images/ folder marks a note whose images move.
+        Returns how many images were lifted, None if none were."""
+        d = self.note_dir(nid)
+        if self.worker is None or os.path.isdir(os.path.join(d, "note.images")):
+            return None
+        if not os.path.isfile(os.path.join(d, "source.sdocx")):
+            return None
+        ink_path, folder = os.path.join(d, "note.ink.json"), os.path.join(d, "note.images")
+        with self.lock, self.worker.task("import", nid, ext=".sdocx") as output:
+            self.notes.pop(nid, None)
+            fresh, ink = inkmod.load(output / "note.ink.json"), inkmod.load(ink_path)
+            if len(fresh["pages"]) != len(ink["pages"]):
+                raise ValueError("the source no longer matches the note's pages")
+            n = sum(len(p.get("images", [])) for p in fresh["pages"])
+            if n:
+                for name in ("note.bg.pdf", "note.ink.json"):
+                    if not os.path.exists(os.path.join(d, name + ".pre-images")):
+                        shutil.copyfile(os.path.join(d, name), os.path.join(d, name + ".pre-images"))
+                shutil.rmtree(folder + ".tmp", ignore_errors=True)  # left by an interrupted run
+                copy_images(output, folder + ".tmp")
+                for page, new in zip(ink["pages"], fresh["pages"], strict=True):
+                    if new.get("images"):
+                        page["images"] = page.get("images", []) + new["images"]
+                shutil.copyfile(output / "note.bg.pdf", os.path.join(d, "note.bg.pdf.tmp"))
+                os.replace(os.path.join(d, "note.bg.pdf.tmp"), os.path.join(d, "note.bg.pdf"))
+                inkmod.save(ink, ink_path)
+                os.replace(folder + ".tmp", folder)  # last: the folder marks the note as done
+            else:
+                os.makedirs(folder, exist_ok=True)
+        return n or None
 
     def rename(self, nid, owner_id, name):
         with self.lock, transaction.atomic():

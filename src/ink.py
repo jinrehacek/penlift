@@ -3,13 +3,16 @@
 `extract(note.sdocx)` writes two files next to it:
   note.ink.json  strokes per page (editable by hand, by script, or in the editor)
   note.bg.pdf    the background PDF, untouched
+  note.images/   the note's placed images, one <hash>.png each
 
 ink.json:
   {"background": "note.bg.pdf", "page_w": 1440,
    "pages": [{"strokes": [{"id", "tool": "pen"|"highlighter", "color": "#rrggbb",
                            "alpha": 0..1, "width": float, "pts": [[x, y, pressure], ...],
                            "wf": [factor, ...] (optional: line width = width x factor at each point)}],
-              "paper": "#rrggbb" (optional: page color, painted under the highlights)}]}
+              "paper": "#rrggbb" (optional: page color, painted under the highlights),
+              "images": [{"id", "file": "<hash>.png", "bbox": [x0, y0, x1, y1]}] (optional: placed
+                         images, above the page and the highlights, under the pen ink)}]}
 Coordinates are page units: the page is 1440 wide, y grows downwards.
 
 Script helpers (all take the loaded dict):
@@ -22,6 +25,7 @@ import io
 import json
 import math
 import os
+import re
 import uuid
 
 import pikepdf
@@ -45,6 +49,7 @@ def extract(src, out=None, *, archive_limits=None):
     base = stem(out or src)
     bg = base + ".bg.pdf"
     npdf = _write_background(note, bg)
+    images = note_images.extract(note, images_dir(base + ".ink.json"), PAGE_W)
     pages = []
     for i in range(npdf):
         strokes = []
@@ -67,7 +72,10 @@ def extract(src, out=None, *, archive_limits=None):
                 s["wf"] = [round(w / st.width, 3) for w in ws]
             strokes.append(s)
         paper = paper_color(note.pages[i]) if i < len(note.pages) else None
-        pages.append({"strokes": strokes, **({"paper": paper} if paper else {})})
+        placed = images[i] if i < len(images) else []
+        pages.append(
+            {"strokes": strokes, **({"paper": paper} if paper else {}), **({"images": placed} if placed else {})}
+        )
     ink = {"background": os.path.basename(bg), "page_w": PAGE_W, "pages": pages}
     path = base + ".ink.json"
     save(ink, path)
@@ -150,8 +158,7 @@ def _write_background(note, bg):
             else:
                 pdf.pages.insert(pos, _paper_page(pdf, pg, pt))
                 pos += 1
-    images_added = note_images.add_images(note, pdf)
-    if not images_added and note.pdf_name and all(pg.pdf for pg in note.pages) and used == list(range(len(used))):
+    if note.pdf_name and all(pg.pdf for pg in note.pages) and used == list(range(len(used))):
         with open(bg, "wb") as f:  # nothing inserted: keep the PDF byte for byte
             f.write(note.files[note.pdf_name])
     else:
@@ -209,6 +216,19 @@ def save(ink, path):
 
 def background_path(ink_path, ink):
     return os.path.join(os.path.dirname(os.path.abspath(ink_path)), ink["background"])
+
+
+def images_dir(ink_path):
+    """The folder of a note's images: fixed by the ink file's own path, never read from the ink, which the
+    browser sends back."""
+    return stem(os.path.abspath(ink_path)) + ".images"
+
+
+def image_path(folder, file):
+    """The path of one image file, or None for a name extract() would not have written."""
+    if not isinstance(file, str) or not re.fullmatch(note_images.IMAGE_NAME, file):
+        return None
+    return os.path.join(folder, file)
 
 
 # --- script helpers ---------------------------------------------------------

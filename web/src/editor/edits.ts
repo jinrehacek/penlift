@@ -1,17 +1,25 @@
 // biome-ignore-all lint/style/useTemplate: code moved as is from editor.html
 import { $, post } from "../common";
+import { imagesOf } from "./geometry";
 import { placePop } from "./panels";
 import { renderPage, renderSelection } from "./render";
 import { S, setDirty, snapMode, status } from "./state";
-import type { Ink, Selection, SnapMode, Stroke, UndoEntry } from "./types";
+import type { Ink, PlacedImage, Selection, SnapMode, Stroke, UndoEntry } from "./types";
 
 export let sel: Selection = { page: -1, ids: new Set() };
 export const undoStack: UndoEntry[] = [];
 export let redoStack: UndoEntry[] = [];
 
 // ---------- undo ----------
+// one page's undo state: its strokes and its images
+const pageState = (pi: number) => JSON.stringify({ strokes: S.INK.pages[pi].strokes, images: imagesOf(pi) });
+export function restorePage(pi: number, data: string) {
+  const st = JSON.parse(data) as { strokes: Stroke[]; images: PlacedImage[] };
+  S.INK.pages[pi].strokes = st.strokes;
+  if (st.images.length || S.INK.pages[pi].images) S.INK.pages[pi].images = st.images;
+}
 export function snapshot(pi: number) {
-  undoStack.push({ pi, data: JSON.stringify(S.INK.pages[pi].strokes) });
+  undoStack.push({ pi, data: pageState(pi) });
   if (undoStack.length > 200) undoStack.shift();
   redoStack = [];
   setDirty(true);
@@ -31,9 +39,10 @@ export function swap(from: UndoEntry[], to: UndoEntry[]) {
     setDirty(true);
     return;
   }
-  to.push({ pi: e.pi, data: JSON.stringify(S.INK.pages[e.pi].strokes) });
-  S.INK.pages[e.pi].strokes = JSON.parse(e.data) as Stroke[];
-  sel.ids = new Set([...sel.ids].filter((id) => S.INK.pages[e.pi].strokes.some((s) => s.id === id)));
+  to.push({ pi: e.pi, data: pageState(e.pi) });
+  restorePage(e.pi, e.data);
+  const ids = new Set([...S.INK.pages[e.pi].strokes, ...imagesOf(e.pi)].map((x) => x.id));
+  sel.ids = new Set([...sel.ids].filter((id) => ids.has(id)));
   renderPage(e.pi);
   setDirty(true);
 }
@@ -43,6 +52,8 @@ export function deleteSelection() {
   if (sel.page < 0 || !sel.ids.size) return;
   snapshot(sel.page);
   S.INK.pages[sel.page].strokes = S.INK.pages[sel.page].strokes.filter((s) => !sel.ids.has(s.id));
+  if (S.INK.pages[sel.page].images)
+    S.INK.pages[sel.page].images = imagesOf(sel.page).filter((im) => !sel.ids.has(im.id));
   const pi = sel.page;
   sel.ids.clear();
   renderPage(pi);
@@ -52,14 +63,24 @@ export function moveSelection(dx: number, dy: number) {
   snapshot(sel.page);
   for (const s of S.INK.pages[sel.page].strokes)
     if (sel.ids.has(s.id)) s.pts = s.pts.map(([x, y, p]) => [x + dx, y + dy, p]);
+  for (const im of imagesOf(sel.page))
+    if (sel.ids.has(im.id)) im.bbox = im.bbox.map((v, k) => +(v + (k % 2 ? dy : dx)).toFixed(2));
   renderPage(sel.page);
 }
 export function applyToSelection(fn: (s: Stroke) => void) {
-  if (sel.page < 0 || !sel.ids.size) return false;
+  // color and width: strokes only
+  const hit = sel.page < 0 ? [] : S.INK.pages[sel.page].strokes.filter((s) => sel.ids.has(s.id));
+  if (!hit.length) return false;
   snapshot(sel.page);
-  for (const s of S.INK.pages[sel.page].strokes) if (sel.ids.has(s.id)) fn(s);
+  hit.forEach(fn);
   renderPage(sel.page);
   return true;
+}
+/** The image that is the whole selection, if one is: it gets resize handles. */
+export function soleImage() {
+  if (sel.page < 0 || sel.ids.size !== 1) return null;
+  const [id] = sel.ids;
+  return imagesOf(sel.page).find((im) => im.id === id) || null;
 }
 export function select(pi: number, ids: string[], add?: boolean) {
   if (!add || sel.page !== pi) sel = { page: pi, ids: new Set() };

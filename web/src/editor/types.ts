@@ -18,8 +18,18 @@ export interface Stroke {
   wf?: number[];
 }
 
+/** An image placed on a page: a PNG in the note's note.images/ folder and its box in page units. */
+export interface PlacedImage {
+  id: string;
+  file: string;
+  /** [x0, y0, x1, y1] */
+  bbox: number[];
+}
+
 export interface InkPage {
   strokes: Stroke[];
+  /** Drawn above the highlights and under the pen ink. */
+  images?: PlacedImage[];
   /** Paper colour of a Samsung paper note. */
   paper?: string;
 }
@@ -47,6 +57,7 @@ export interface Page {
   div: HTMLDivElement;
   svg: SVGSVGElement;
   gHl: SVGGElement;
+  gImg: SVGGElement;
   gPen: SVGGElement;
   gUi: SVGGElement;
   /** Height in page units. */
@@ -84,7 +95,7 @@ export interface Selection {
   ids: Set<string>;
 }
 
-/** An undo step: one page's strokes as JSON, or every page's (`pi` -1) for snap and unsnap. */
+/** An undo step: one page's strokes and images as JSON, or every page's (`pi` -1) for snap and unsnap. */
 export interface UndoEntry {
   pi: number;
   data: string;
@@ -120,6 +131,14 @@ export interface MoveDrag extends DragBase {
   dx: number;
   dy: number;
 }
+export interface ResizeDrag extends DragBase {
+  kind: "resize";
+  im: PlacedImage;
+  /** the dragged corner, 0 top left, clockwise */
+  corner: number;
+  /** the box before the drag */
+  b0: number[];
+}
 export interface BoxDrag extends DragBase {
   kind: "box";
   x: number;
@@ -145,7 +164,7 @@ export interface DrawDrag extends DragBase {
   live: LiveStroke;
 }
 /** The pointer interaction in progress. */
-export type Drag = EraseDrag | MoveDrag | BoxDrag | LassoDrag | DrawDrag;
+export type Drag = EraseDrag | MoveDrag | ResizeDrag | BoxDrag | LassoDrag | DrawDrag;
 
 export interface XY {
   x: number;

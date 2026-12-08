@@ -18,6 +18,7 @@ import {
   swap,
   undoStack,
 } from "./edits";
+import { imagesOf } from "./geometry";
 import { shotDrop, shotInkChanged, shotQueueAdd } from "./inkshot";
 import { drag, onDown, onMove, onUp, PALM_MS, penLast, stopFling } from "./input";
 import { bindPanels, layoutPanels } from "./panels";
@@ -81,12 +82,13 @@ async function init() {
     // paper pages: an opaque paper-colored copy of every highlight, under the highlights (see applyMarkerLook)
     const gPaper = paper ? el("g", { stroke: paper }, under) : null;
     const gHl = el("g", {}, under),
+      gImg = el("g", {}, svg),
       gPen = el("g", { class: "ink" }, svg),
       gUi = el("g", {}, svg);
     div.appendChild(svg);
     root.appendChild(div);
     io.observe(div);
-    pages.push({ div, svg, gHl, gPen, gUi, h, i, dpi: 0, wpt: b[2] - b[0], near: false, under, img, gPaper });
+    pages.push({ div, svg, gHl, gImg, gPen, gUi, h, i, dpi: 0, wpt: b[2] - b[0], near: false, under, img, gPaper });
     new MutationObserver((recs) => shotInkChanged(pages[i], recs)).observe(gPen, {
       childList: true,
       subtree: true,
@@ -253,7 +255,7 @@ addEventListener("keydown", (e) => {
     e.preventDefault();
     select(
       sel.page,
-      S.INK.pages[sel.page].strokes.map((s) => s.id),
+      [...S.INK.pages[sel.page].strokes, ...imagesOf(sel.page)].map((x) => x.id),
     );
   } else if (k === "delete" || k === "backspace") deleteSelection();
   else if (k === "escape") {

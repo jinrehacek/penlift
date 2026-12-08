@@ -28,7 +28,7 @@ export const DEFAULT_COLORS = [
 ];
 /** ink json, meta (sizes), page width units: undefined until init() loads the note */
 export const S = {} as { INK: Ink; META: Meta; PW: number };
-export const pages: Page[] = []; // {div, svg, gHl, gPen, gUi, h}
+export const pages: Page[] = []; // {div, svg, gHl, gImg, gPen, gUi, h}
 export const width: Record<string, number> = { pen: 6.8, highlighter: 36 };
 export let dirty = false;
 export const el = <K extends keyof SVGElementTagNameMap>(

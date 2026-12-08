@@ -19,6 +19,7 @@ import urllib.parse
 import uuid
 from pathlib import Path
 
+from note_images import IMAGE_NAME
 from worker_sandbox import UNAVAILABLE
 
 DPIS = (144, 216, 300, 432, 600, 864)
@@ -123,6 +124,29 @@ def _check_outputs(op, output):
             raise WorkerError()
         if name.endswith(".json") and st.st_size > max_json:
             raise WorkerError()
+    if op == "import":
+        images(output)
+
+
+def images(output):
+    """The image files an import wrote to note.images/, after checking each one."""
+    folder = output / "note.images"
+    try:
+        st = folder.lstat()
+    except FileNotFoundError:
+        return []
+    if not stat.S_ISDIR(st.st_mode):
+        raise WorkerError()
+    found, total = [], 0
+    for entry in os.scandir(folder):
+        st = entry.stat(follow_symlinks=False)
+        if not (re.fullmatch(IMAGE_NAME, entry.name) and stat.S_ISREG(st.st_mode) and st.st_nlink == 1):
+            raise WorkerError()
+        total += st.st_size
+        found.append(Path(entry.path))
+    if len(found) > limit("WORKER_IMAGES", 10_000) or total > limit("WORKER_IMAGE_BYTES", 1024**3):
+        raise WorkerError()
+    return found
 
 
 class LocalWorker:

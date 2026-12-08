@@ -8,12 +8,14 @@
   penlift edit   note.sdocx [--port 8765]           browser editor for one file (no library)
   penlift admin  EMAIL                              create an admin account (PENLIFT_ACCOUNTS=on)
   penlift extract note.sdocx                        write note.ink.json + note.bg.pdf only
+  penlift lift-images [--data DIR]                  make images movable in notes imported before
 
 The first run on note.sdocx writes note.ink.json next to it; later runs reuse that file, so
 edits made in the editor (or by script) carry into every export.
 """
 
 import argparse
+import json
 import os
 import sys
 
@@ -79,6 +81,8 @@ def main():
     d.add_argument("--no-open", action="store_true")
     x = sub.add_parser("extract")
     x.add_argument("src")
+    li = sub.add_parser("lift-images", help="make images movable in library notes imported before that existed")
+    li.add_argument("--data", help="library folder (default ~/.local/share/penlift, or $PENLIFT_DATA)")
     a = ap.parse_args()
 
     if a.cmd == "extract":
@@ -143,6 +147,31 @@ def main():
             + ["--host", a.host, "--port", str(a.port)]
             + (["--no-open"] if a.no_open else [])
         )
+    elif a.cmd == "lift-images":
+        if a.data:
+            os.environ["PENLIFT_DATA"] = os.path.abspath(a.data)
+        import serve
+
+        serve.setup()
+        from django.conf import settings
+
+        from library import Library
+        from worker import WorkerError
+
+        lib = Library(str(settings.DATA_DIR))
+        for nid in sorted(os.listdir(os.path.join(lib.root(), "notes"))):
+            try:
+                with open(os.path.join(lib.note_dir(nid), "meta.json")) as f:
+                    name = json.load(f)["name"]
+            except (OSError, ValueError, KeyError):
+                continue
+            try:
+                n = lib.lift_images(nid)
+            except (WorkerError, ValueError) as exc:
+                print(f"{name}: skipped ({exc})")
+                continue
+            if n:
+                print(f"{name}: {n} images now movable")
     elif a.cmd == "admin":
         if a.data:
             os.environ["PENLIFT_DATA"] = os.path.abspath(a.data)

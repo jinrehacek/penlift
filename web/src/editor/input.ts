@@ -2,12 +2,23 @@
 // biome-ignore-all lint/style/noNonNullAssertion: values the inline script also took as present: set by init(), or checked by the caller
 // biome-ignore-all lint/style/useTemplate: code moved as is from editor.html
 import { $ } from "../common";
-import { moveSelection, sel, select, snapshot, undoStack } from "./edits";
-import { hitTest, lassoIds, ptsAttr } from "./geometry";
-import { appendStroke, live, liveAdd, liveClear, liveStart, RAW, renderPage, renderSelection, snapNew } from "./render";
+import { moveSelection, restorePage, sel, select, snapshot, soleImage, undoStack } from "./edits";
+import { areaShare, CORNERS, hitItem, hitTest, imagesOf, lassoIds, ptsAttr, resizedBox } from "./geometry";
+import {
+  appendStroke,
+  live,
+  liveAdd,
+  liveClear,
+  liveStart,
+  placeImage,
+  RAW,
+  renderPage,
+  renderSelection,
+  snapNew,
+} from "./render";
 import { el, pages, S, snapMode, status, width } from "./state";
 import { color, tool } from "./tools";
-import type { Drag, EraseDrag, Gesture, Page, Stroke, TouchPoint, XY } from "./types";
+import type { Drag, EraseDrag, Gesture, Page, TouchPoint, XY } from "./types";
 import { pinch, pinchEnd, pinchPreview, pinchStop, zoomLabel } from "./zoom";
 
 // ---------- pointer ----------
@@ -19,6 +30,11 @@ export function toPage(pg: Page, e: PointerEvent) {
   return [q.x, q.y];
 }
 const tolUnits = (pg: Page) => (7 * S.PW) / pg.svg.clientWidth;
+/** The corner handle of the selected image under (x, y), or -1. */
+function hitHandle(pi: number, x: number, y: number, tol: number) {
+  const im = pi === sel.page && soleImage();
+  return im ? CORNERS.findIndex(([i, j]) => Math.hypot(x - im.bbox[i], y - im.bbox[j]) <= 2 * tol) : -1;
+}
 export let drag: Drag | null = null;
 
 // The pen and the mouse draw. Once this device has seen a pen, fingers only scroll and zoom, and a
@@ -58,11 +74,14 @@ function cancelDrag() {
   } else if (d.kind === "erase") {
     const u = undoStack.pop();
     if (d.n) {
-      S.INK.pages[d.pi].strokes = JSON.parse(u!.data) as Stroke[];
+      restorePage(d.pi, u!.data);
       renderPage(d.pi);
     }
   } else if (d.kind === "move") renderSelection();
-  else if (d.kind === "box" || d.kind === "lasso") d.shape.remove();
+  else if (d.kind === "resize") {
+    d.im.bbox = d.b0;
+    renderPage(d.pi);
+  } else if (d.kind === "box" || d.kind === "lasso") d.shape.remove();
   return d;
 }
 // the eraser end (button 5), or a barrel button held as the pen lands (buttons 2), erases whatever the tool
@@ -95,8 +114,11 @@ export function onDown(pi: number, e: PointerEvent) {
     snapshot(pi);
     drag = { kind: "erase", pi, n: 0 };
     eraseAt(pi, x, y);
+  } else if ((tool === "select" || tool === "lasso") && hitHandle(pi, x, y, tolUnits(pg)) >= 0) {
+    const im = soleImage()!;
+    drag = { kind: "resize", pi, im, corner: hitHandle(pi, x, y, tolUnits(pg)), b0: im.bbox.slice() };
   } else if (tool === "select") {
-    const hit = hitTest(pi, x, y, tolUnits(pg));
+    const hit = hitItem(pi, x, y, tolUnits(pg));
     if (hit) {
       if (e.shiftKey && sel.page === pi && sel.ids.has(hit.id)) {
         sel.ids.delete(hit.id);
@@ -125,7 +147,7 @@ export function onDown(pi: number, e: PointerEvent) {
     }
   } else if (tool === "lasso") {
     // in dense writing nearly every press lands on ink, so only the selection itself is grabbed
-    const hit = hitTest(pi, x, y, tolUnits(pg));
+    const hit = hitItem(pi, x, y, tolUnits(pg));
     if (hit && sel.page === pi && sel.ids.has(hit.id) && !e.shiftKey) drag = { kind: "move", pi, x, y, dx: 0, dy: 0 };
     else
       drag = {
@@ -176,6 +198,13 @@ export function onDown(pi: number, e: PointerEvent) {
 export function onMove(pi: number, e: PointerEvent) {
   if (e.pointerType === "pen") penLast = performance.now(); // hovering counts: the hand is on the screen
   if (touches.has(e.pointerId)) return touchMove(e);
+  if (!drag && e.pointerType !== "touch" && (tool === "select" || tool === "lasso")) {
+    // hovering a resize handle
+    const pg = pages[pi],
+      [x, y] = toPage(pg, e),
+      h = hitHandle(pi, x, y, tolUnits(pg));
+    pg.svg.style.cursor = h < 0 ? "" : h % 2 ? "nesw-resize" : "nwse-resize";
+  }
   if (!drag || drag.pi !== pi || drag.id !== e.pointerId) return;
   drag.cx = e.clientX;
   drag.cy = e.clientY;
@@ -185,6 +214,10 @@ export function onMove(pi: number, e: PointerEvent) {
     drag.dx = x - drag.x;
     drag.dy = y - drag.y;
     renderSelection(drag.dx, drag.dy);
+  } else if (drag.kind === "resize") {
+    drag.im.bbox = resizedBox(drag.b0, drag.corner, x, y, e.shiftKey);
+    placeImage(pg, drag.im);
+    renderSelection();
   } else if (drag.kind === "box") {
     const r = drag.shape;
     r.setAttribute("x", String(Math.min(x, drag.x)));
@@ -225,21 +258,34 @@ export function onUp(pi: number, e: PointerEvent) {
   if (d.kind === "move") {
     renderSelection();
     moveSelection(d.dx, d.dy);
+  } else if (d.kind === "resize") {
+    const b = d.im.bbox;
+    if (b.every((v, k) => v === d.b0[k])) return;
+    d.im.bbox = d.b0; // the undo step holds the size before the drag
+    snapshot(pi);
+    d.im.bbox = b;
+    renderPage(pi);
   } else if (d.kind === "box") {
     d.shape.remove();
     if (d.x2 !== undefined) {
       const [x0, x1] = [Math.min(d.x, d.x2), Math.max(d.x, d.x2)],
         [y0, y1] = [Math.min(d.y, d.y2!), Math.max(d.y, d.y2!)];
+      const inBox = (x: number, y: number) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
       const ids = S.INK.pages[pi].strokes
-        .filter((s) => s.pts.some(([x, y]) => x >= x0 && x <= x1 && y >= y0 && y <= y1))
-        .map((s) => s.id);
+        .filter((s) => s.pts.some(([x, y]) => inBox(x, y)))
+        .map((s) => s.id)
+        .concat(
+          imagesOf(pi)
+            .filter((im) => areaShare(im.bbox, inBox) >= 0.5)
+            .map((im) => im.id),
+        );
       select(pi, ids, true);
     }
   } else if (d.kind === "lasso") {
     d.shape.remove();
     if (d.far && d.pts.length > 2) return select(pi, lassoIds(pi, d.pts), d.add);
     // a tap: pick the stroke under it, like the select tool
-    const hit = hitTest(pi, d.x, d.y, tolUnits(pages[pi]));
+    const hit = hitItem(pi, d.x, d.y, tolUnits(pages[pi]));
     if (hit && d.add && sel.page === pi && sel.ids.has(hit.id)) {
       sel.ids.delete(hit.id);
       renderSelection();
@@ -273,7 +319,8 @@ let gesture: Gesture | null = null,
 function touchNavigates(pi: number, e: PointerEvent) {
   if (tool !== "select" && tool !== "lasso") return penOnly();
   const [x, y] = toPage(pages[pi], e),
-    hit = hitTest(pi, x, y, tolUnits(pages[pi]));
+    hit = hitItem(pi, x, y, tolUnits(pages[pi]));
+  if (hitHandle(pi, x, y, tolUnits(pages[pi])) >= 0) return false; // a finger on a corner handle resizes
   if (hit && sel.page === pi && sel.ids.has(hit.id)) return false; // a finger on the selection drags it
   return tool === "select" || penOnly(); // elsewhere a finger lassoes only when it may draw
 }
@@ -345,7 +392,7 @@ function touchTap(pi: number, e: PointerEvent) {
   if (tool !== "select" && tool !== "lasso") return;
   const pg = pages[pi],
     [x, y] = toPage(pg, e),
-    hit = hitTest(pi, x, y, 2 * tolUnits(pg)); // fingers are blunt
+    hit = hitItem(pi, x, y, 2 * tolUnits(pg)); // fingers are blunt
   select(pi, hit ? [hit.id] : []);
 }
 function abortTouch() {
