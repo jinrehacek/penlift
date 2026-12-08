@@ -583,3 +583,21 @@ def test_behind_an_https_proxy(start, tmp_path, monkeypatch):
     c = start(data=str(tmp_path / "b"))
     assert c.post("/api/settings", b'{"a": 1}', headers=proxied).status == 200
     assert c.json("GET", "/api/settings") == (200, {"a": 1})
+
+
+def test_cache_purge_keeps_recent_files(tmp_path):
+    import cache
+
+    old_dir = tmp_path / "notes" / "a" / "exports"
+    fresh = tmp_path / "notes" / "b" / "t0-144.png"
+    old_dir.mkdir(parents=True)
+    fresh.parent.mkdir(parents=True)
+    (old_dir / "Lecture.pdf").write_bytes(b"x")
+    fresh.write_bytes(b"x")
+    long_ago = time.time() - 7200
+    for p in (old_dir / "Lecture.pdf", old_dir, old_dir.parent):
+        os.utime(p, (long_ago, long_ago))
+    assert cache.purge(str(tmp_path), 3600) == 1
+    assert not (tmp_path / "notes" / "a").exists()
+    assert fresh.exists()
+    assert (tmp_path / "notes").is_dir()
