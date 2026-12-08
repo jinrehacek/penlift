@@ -10,6 +10,11 @@ class Instance(models.Model):
     signups_open = models.BooleanField(
         default=False, help_text="Let anyone create an account. Closed by default, so a new server stays private."
     )
+    notes_adopted = models.BooleanField(
+        default=False,
+        editable=False,
+        help_text="The first admin has taken over the note folders found on disk. This happens once.",
+    )
 
     class Meta:
         verbose_name = verbose_name_plural = "server settings"

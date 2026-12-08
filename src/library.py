@@ -5,6 +5,7 @@ Library layout (DIR, default ~/.local/share/penlift):
   notes/<id>/source.sdocx  (or source.pdf) as uploaded
   notes/<id>/note.ink.json, note.bg.pdf, thumb.png
   trash/<id>/              deleted notes are moved here, never removed (with accounts on, they are removed)
+  orphans/<id>/            accounts on: folders whose owner was deleted elsewhere, e.g. in the admin
   settings.json            legacy editor settings, imported at startup
 """
 
@@ -257,6 +258,16 @@ class Library:
         """Bytes the user stores: uploaded originals and ink."""
         notes = self.owned_notes(owner_id).values_list("pk", "source")
         return sum(self.note_bytes(nid, source) for nid, source in notes)
+
+    def set_aside_orphans(self):
+        """Move note folders that no database row owns to orphans/, out of reach of every user."""
+        known = set(NoteRecord.objects.values_list("pk", flat=True))
+        for nid in os.listdir(os.path.join(self.root(), "notes")):
+            if nid in known or not re.fullmatch(r"[A-Za-z0-9_-]{12}", nid):
+                continue
+            dest = os.path.join(self.root(), "orphans", nid)
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            shutil.move(self.note_dir(nid), dest)
 
     def write_meta(self, record):
         path = os.path.join(self.note_dir(record.pk), "meta.json")

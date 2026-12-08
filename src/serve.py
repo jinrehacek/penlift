@@ -73,12 +73,17 @@ def first_admin():
 
 
 def hand_over(lib):
-    """Accounts on: the first admin owns the notes from single-user mode. Safe to repeat on every start."""
+    """Accounts on: the first admin owns the notes from single-user mode. Safe to repeat on every start.
+
+    Folders on disk without a database row are adopted only the first time. Later, such a folder belonged to a
+    deleted user or note, so it moves to orphans/ where nobody can open it, rather than to the admin.
+    """
     from django.contrib.auth import get_user_model
     from django.db import transaction
 
     from notes.models import Note, UserSettings
     from penlift_site.middleware import IMPLICIT_USER
+    from penlift_site.models import Instance
 
     admin = first_admin()
     if admin is None:
@@ -89,7 +94,13 @@ def hand_over(lib):
         Note.objects.filter(owner=implicit).update(owner=admin)
         if not UserSettings.objects.filter(user=admin).exists():
             UserSettings.objects.filter(user=implicit).update(user=admin)
-    lib.adopt(admin.pk)
+    instance = Instance.get()
+    if instance.notes_adopted:
+        lib.set_aside_orphans()
+    else:
+        lib.adopt(admin.pk)
+        instance.notes_adopted = True
+        instance.save(update_fields=["notes_adopted"])
     return admin
 
 

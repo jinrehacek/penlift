@@ -185,6 +185,7 @@ def test_admin_takes_over_single_user_notes(start_both, tmp_path):
     from django.contrib.auth import get_user_model
 
     from notes.models import Note
+    from penlift_site.models import Instance
 
     assert not get_user_model().objects.filter(is_superuser=True).exists(), "only this test creates admins"
     data = str(tmp_path / "data")
@@ -210,9 +211,26 @@ def test_admin_takes_over_single_user_notes(start_both, tmp_path):
         assert c.get("/admin/").status == 200
         with pytest.raises(ValueError):
             server.create_admin("admin@example.com", PASSWORD)
+
+        # a user deleted in the admin leaves note folders behind; they must not become the admin's
+        Instance.objects.filter(pk=1).update(signups_open=True)
+        bob = Client(c.port)
+        bob.get("/login")
+        bob_email = sign_up(bob)
+        status, body = upload(bob, tmp_path, "Bob.pdf")
+        assert status == 200
+        bobs = body["id"]
+        get_user_model().objects.filter(email=bob_email).delete()
+        c = start_both(data, accounts=True)
+        c.json("POST", f"{API}/auth/login", {"email": "admin@example.com", "password": PASSWORD})
+        assert [n["id"] for n in c.json("GET", "/api/notes")[1]] == [nid]
+        assert not Note.objects.filter(pk=bobs).exists()
+        assert (tmp_path / "data" / "orphans" / bobs).is_dir()
+        assert not (tmp_path / "data" / "notes" / bobs).exists()
     finally:
         Note.objects.filter(owner=admin).delete()
         admin.delete()
+        Instance.objects.filter(pk=1).update(notes_adopted=False)
 
 
 def test_admin_uses_the_login_page(accounts):

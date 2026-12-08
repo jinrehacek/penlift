@@ -2,7 +2,8 @@
 # Put the settings in a .env file next to this one (see README, "Self-hosting with Docker"); at least
 # POSTGRES_PASSWORD. The web port listens on 127.0.0.1 only: put an HTTPS reverse proxy in front of it.
 # To run an image you built yourself: docker build -t penlift:local . && PENLIFT_IMAGE=penlift:local docker compose up -d
-x-image: &image ${PENLIFT_IMAGE:-ghcr.io/jinrehacek/penlift:stable}
+# The default is the image built from main; set PENLIFT_IMAGE=ghcr.io/jinrehacek/penlift:stable once releases exist.
+x-image: &image ${PENLIFT_IMAGE:-ghcr.io/jinrehacek/penlift:edge}
 
 services:
   web:
