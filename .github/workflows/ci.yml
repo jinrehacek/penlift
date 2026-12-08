@@ -122,7 +122,7 @@ jobs:
       - name: Server tests on Postgres
         env:
           PENLIFT_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/penlift
-        run: uv run --no-sync pytest tests/test_server.py
+        run: uv run --no-sync pytest tests/test_server.py tests/test_accounts.py
       - name: Coverage summary
         if: always()
         run: |
