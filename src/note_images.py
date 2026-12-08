@@ -1,10 +1,12 @@
 """Placed rectangular SPI images in Samsung Notes page layers."""
 
+import hashlib
+import io
 import math
+import os
 import struct
+import uuid
 import warnings
-
-import pikepdf
 
 
 def media_files(files):
@@ -102,51 +104,44 @@ def placements(page):
         pos += 32
 
 
-def pdf_image(pdf, pixels, space):
-    image = pdf.make_stream(pixels.tobytes())
-    image.Type = pikepdf.Name.XObject
-    image.Subtype = pikepdf.Name.Image
-    image.Width, image.Height = pixels.size
-    image.ColorSpace = space
-    image.BitsPerComponent = 8
-    return image
+IMAGE_NAME = r"[0-9a-f]{16}\.png"  # what extract() writes; the server and the renderer accept nothing else
 
 
-def add_images(note, pdf):
+def extract(note, out_dir, page_w):
+    """Write each placed image once as <hash>.png in out_dir. Returns, per note page, the placements as
+    {"id", "file", "bbox": [x0, y0, x1, y1]} in ink units (the page is page_w wide)."""
+    pages = [[] for _ in note.pages]
     if not any(n.endswith(".spi") and "@page_" not in n for n in note.files):
-        return False
+        return pages
     assets = media_files(note.files)
     if not assets:
-        return False
+        return pages
     import spi
 
-    decoded = {}
-    added = False
-    for pg, page in zip(note.pages, pdf.pages, strict=False):
+    written = {}
+    for i, pg in enumerate(note.pages):
         for media_id, (left, top, right, bottom) in placements(pg):
             name = assets.get(media_id)
             if not name:
                 continue
-            if name not in decoded:
+            if name not in written:
                 try:
                     pixels = spi.decode(note.files[name])
                 except spi.SpiError as error:
                     warnings.warn(f"Skipping {name}: {error}", stacklevel=2)
-                    decoded[name] = None
+                    written[name] = None
                     continue
-                image = pdf_image(pdf, pixels.convert("RGB"), pikepdf.Name.DeviceRGB)
-                image.SMask = pdf_image(pdf, pixels.getchannel("A"), pikepdf.Name.DeviceGray)
-                decoded[name] = image
-            image = decoded[name]
-            if image is None:
+                buf = io.BytesIO()
+                pixels.save(buf, "PNG")
+                data = buf.getvalue()
+                file = hashlib.sha256(data).hexdigest()[:16] + ".png"
+                os.makedirs(out_dir, exist_ok=True)
+                with open(os.path.join(out_dir, file), "wb") as f:
+                    f.write(data)
+                written[name] = file
+            if written[name] is None:
                 continue
-            x0, _, x1, y1 = map(float, page.mediabox)
-            scale = (x1 - x0) / pg.w
-            resource = page.add_resource(image, pikepdf.Name.XObject)
-            page.contents_add(b"q\n", prepend=True)
-            page.contents_add(
-                f"\nQ q {(right - left) * scale:.8f} 0 0 {(bottom - top) * scale:.8f} "
-                f"{x0 + left * scale:.8f} {y1 - bottom * scale:.8f} cm {resource} Do Q\n".encode()
-            )
-            added = True
-    return added
+            k = page_w / (pg.w or page_w)
+            bbox = [round(v * k, 2) for v in (left, top, right, bottom)]
+            pages[i].append({"id": str(uuid.uuid4()), "file": written[name], "bbox": bbox})
+    return pages

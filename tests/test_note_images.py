@@ -1,10 +1,12 @@
 import struct
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 
-import pikepdf
+from PIL import Image
 
-from note_images import add_images
+from note_images import IMAGE_NAME, extract
 from test_spi import frame
 
 
@@ -31,13 +33,16 @@ class NoteImagesTest(unittest.TestCase):
         layer = struct.pack("<IHHI6xI", 4, 1, 0, 10, 1 + bool(image_prefix))
         note = SimpleNamespace(
             files={"media/mediaInfo.dat": manifest + manifest_tail, f"media/{name}": frame(16, 16, pixels)},
-            pages=[SimpleNamespace(data=layer + image_prefix + image_object(placement), w=1440)],
+            pages=[SimpleNamespace(data=layer + image_prefix + image_object(placement), w=720)],
         )
-        with pikepdf.Pdf.new() as pdf:
-            page = pdf.add_blank_page()
-            self.assertTrue(add_images(note, pdf))
-            (image,) = page.images.values()
-            self.assertEqual(image.SMask.read_bytes(), bytes([128]) * 256)
+        with tempfile.TemporaryDirectory() as out:
+            ((placed,),) = extract(note, out, 1440)
+            self.assertRegex(placed["file"], IMAGE_NAME)
+            self.assertEqual(placed["bbox"], [32, 32, 64, 64])  # note units scaled to the 1440-wide ink page
+            with Image.open(Path(out) / placed["file"]) as image:
+                self.assertEqual(image.size, (16, 16))
+                self.assertEqual(image.getchannel("A").tobytes(), bytes([128]) * 256)
+            self.assertEqual([p.name for p in Path(out).iterdir()], [placed["file"]])
 
     def test_truncated_manifest_keeps_parsed_images(self):
         for tail in (b"\x00", struct.pack("<IIH", 10, 6, 2)):

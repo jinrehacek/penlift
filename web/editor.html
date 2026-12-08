@@ -179,7 +179,8 @@ body.fitw #pages { padding-left: 0 !important; padding-right: 0 !important; }
 body.fitw .page .num { display: none; }
 body.fitw .page, body.fitp .page { margin-bottom: 4px; box-shadow: none; }
 .page .num { position: absolute; left: -40px; top: 0; color: var(--muted); font-size: 12px; width: 36px; text-align: right; }
-.page svg.under { pointer-events: none; }  /* highlights sit under the transparent text image: no blending needed */
+.page svg.under { pointer-events: none; }
+.page svg image { pointer-events: none; }  /* hits are found by position; no native image drag */  /* highlights sit under the transparent text image: no blending needed */
 #live { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 5; }
 #live.hl { mix-blend-mode: multiply; }
 body.drawing svg { cursor: crosshair; }
@@ -192,8 +193,8 @@ body.erasing svg { cursor: cell; }
   <a class="ib" id="home" href="/" title="Library" hidden><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-6h4v6"/></svg></a>
   <button class="ib" id="tocbtn" title="Chapters (C)"><svg viewBox="0 0 24 24"><path d="M4 6h16"/><path d="M8 12h12"/><path d="M8 18h12"/><path d="M4 12h.01"/><path d="M4 18h.01"/></svg></button>
   <div class="sep"></div>
-  <button class="ib" data-tool="select" title="Select and move (V)&#10;click · Shift+click adds · drag empty space to box-select · arrows nudge"><svg viewBox="0 0 24 24"><path d="M5 3l13 7.5-5.5 1.7L10.5 18z"/><path d="M13.5 12.5l4 4"/></svg></button>
-  <button class="ib" data-tool="lasso" title="Lasso select (L)&#10;draw a loop: selects strokes mostly inside it · Shift adds · tap selects one · drag the selection to move"><svg viewBox="0 0 24 24"><path d="M7.5 15.2C4.8 14 3 12 3 9.8 3 6.1 7 3 12 3s9 3.1 9 6.8-4 6.8-9 6.8c-1 0-2-.1-2.9-.4"/><path d="M9.1 16.2c-1.3.3-2 1.3-1.6 2.4.5 1.4 2.4 1.6 2.9.3.3-.9-.2-1.9-1.3-2.7z"/><path d="M8.4 19.4L7 22"/></svg></button>
+  <button class="ib" data-tool="select" title="Select and move (V)&#10;click ink or an image · Shift+click adds · drag empty space to box-select · arrows nudge"><svg viewBox="0 0 24 24"><path d="M5 3l13 7.5-5.5 1.7L10.5 18z"/><path d="M13.5 12.5l4 4"/></svg></button>
+  <button class="ib" data-tool="lasso" title="Lasso select (L)&#10;draw a loop: selects strokes and images mostly inside it · Shift adds · tap selects one · drag the selection to move"><svg viewBox="0 0 24 24"><path d="M7.5 15.2C4.8 14 3 12 3 9.8 3 6.1 7 3 12 3s9 3.1 9 6.8-4 6.8-9 6.8c-1 0-2-.1-2.9-.4"/><path d="M9.1 16.2c-1.3.3-2 1.3-1.6 2.4.5 1.4 2.4 1.6 2.9.3.3-.9-.2-1.9-1.3-2.7z"/><path d="M8.4 19.4L7 22"/></svg></button>
   <button class="ib" data-tool="pen" title="Pen (P)"><svg viewBox="0 0 24 24"><path d="M15 5l4 4"/><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg></button>
   <button class="ib" data-tool="highlighter" title="Highlighter (H) · hold Shift for a straight line"><svg viewBox="0 0 24 24"><path d="M9 11l6-6 4 4-6 6"/><path d="M9 11l-3 4 3 3 4-3"/><path d="M6 15l-3 4h5"/></svg></button>
   <button class="ib" data-tool="eraser" title="Stroke eraser (E)"><svg viewBox="0 0 24 24"><path d="M8 20h12"/><path d="M4.5 15.5l9-9a2 2 0 012.8 0l3.2 3.2a2 2 0 010 2.8L13 19H8z"/><path d="M9 11l5 5"/></svg></button>
@@ -249,9 +250,9 @@ const HL_TURN_EXTEND = 0.4;
 const DEFAULT_COLORS = ["#001176", "#000e62", "#138416", "#d41111", "#e3620e", "#000000",
                         "#ff9e61", "#fcf519", "#9eff66", "#ffb3fc"];
 let INK, META, PW;               // ink json, meta (sizes), page width units
-const pages = [];                // {div, svg, gHl, gPen, gUi, h}
+const pages = [];                // {div, svg, gHl, gImg, gPen, gUi, h}
 let tool = "select", color = "#001176", width = { pen: 6.8, highlighter: 36 };
-let sel = { page: -1, ids: new Set() };
+let sel = { page: -1, ids: new Set() };  // ids of strokes and of placed images
 let undoStack = [], redoStack = [], dirty = false;
 let zoom = 900;
 
@@ -315,6 +316,28 @@ function hitTest(pi, x, y, tol) {
   }
   return best || bestHl;
 }
+// placed images: {id, file, bbox: [x0, y0, x1, y1]}, drawn above the highlights and under the pen ink
+const imagesOf = (pi) => INK.pages[pi].images || [];
+function hitImage(pi, x, y) {
+  const L = imagesOf(pi);
+  for (let k = L.length - 1; k >= 0; k--) {
+    const b = L[k].bbox;
+    if (x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]) return L[k];
+  }
+  return null;
+}
+// what a selecting click picks, top first as drawn: pen ink, then images, then highlights
+function hitItem(pi, x, y, tol) {
+  const s = hitTest(pi, x, y, tol);
+  return s && s.tool !== "highlighter" ? s : hitImage(pi, x, y) || s;
+}
+// share of an image's area for which inside(x, y) holds, on an 8 x 8 grid
+function areaShare(b, inside) {
+  let n = 0;
+  for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++)
+    if (inside(b[0] + (b[2] - b[0]) * (i + 0.5) / 8, b[1] + (b[3] - b[1]) * (j + 0.5) / 8)) n++;
+  return n / 64;
+}
 // ray casting; the loop closes from its last point back to its first
 function inPoly(P, x, y) {
   let inside = false;
@@ -349,7 +372,7 @@ function lassoIds(pi, P) {
   return INK.pages[pi].strokes.filter(s => {
     const q = bbox(s);
     return q[0] <= b[2] && q[2] >= b[0] && q[1] <= b[3] && q[3] >= b[1] && insideShare(s, P) >= 0.5;
-  }).map(s => s.id);
+  }).map(s => s.id).concat(imagesOf(pi).filter(im => areaShare(im.bbox, (x, y) => inPoly(P, x, y)) >= 0.5).map(im => im.id));
 }
 function cleanPts(pts, minD) {
   const out = [pts[0]];
@@ -475,9 +498,15 @@ function outlineD(s) {
   }
   return d;
 }
+function drawImage(g, im) {
+  const [x0, y0, x1, y1] = im.bbox;
+  return el("image", { "data-id": im.id, href: "img/" + im.file, x: x0, y: y0, width: x1 - x0, height: y1 - y0,
+                       preserveAspectRatio: "none" }, g);
+}
 function renderPage(pi) {
   const pg = pages[pi], strokes = INK.pages[pi].strokes;
-  pg.gHl.replaceChildren(); pg.gPen.replaceChildren();
+  pg.gHl.replaceChildren(); pg.gImg.replaceChildren(); pg.gPen.replaceChildren();
+  for (const im of imagesOf(pi)) drawImage(pg.gImg, im);
   const groups = new Map();
   for (const s of strokes) {
     if (s.tool !== "highlighter") continue;
@@ -511,6 +540,13 @@ function renderSelection(dx = 0, dy = 0) {
       el("path", { d: curveD(s.pts), fill: "none", style: "stroke:var(--sel)", "stroke-width": renderWidth(s) + 6,
                        "stroke-linecap": "round", "stroke-linejoin": "round", ...tr }, ui);
     }
+    B = [Math.min(B[0], b[0]), Math.min(B[1], b[1]), Math.max(B[2], b[2]), Math.max(B[3], b[3])];
+  }
+  for (const im of imagesOf(sel.page)) {
+    if (!sel.ids.has(im.id)) continue;
+    const b = im.bbox;
+    el("rect", { x: b[0], y: b[1], width: b[2] - b[0], height: b[3] - b[1], fill: "none", style: "stroke:var(--sel)",
+                 "stroke-width": 5, "vector-effect": "non-scaling-stroke", ...tr }, ui);
     B = [Math.min(B[0], b[0]), Math.min(B[1], b[1]), Math.max(B[2], b[2]), Math.max(B[3], b[3])];
   }
   el("rect", { x: B[0] - 4, y: B[1] - 4, width: B[2] - B[0] + 8, height: B[3] - B[1] + 8, fill: "none",
@@ -662,8 +698,15 @@ async function exportPdf(chapter) {
 }
 
 // ---------- undo ----------
+// one page's undo state: its strokes and its images
+const pageState = (pi) => JSON.stringify({ strokes: INK.pages[pi].strokes, images: imagesOf(pi) });
+function restorePage(pi, data) {
+  const st = JSON.parse(data);
+  INK.pages[pi].strokes = st.strokes;
+  if (st.images.length || INK.pages[pi].images) INK.pages[pi].images = st.images;
+}
 function snapshot(pi) {
-  undoStack.push({ pi, data: JSON.stringify(INK.pages[pi].strokes) });
+  undoStack.push({ pi, data: pageState(pi) });
   if (undoStack.length > 200) undoStack.shift();
   redoStack = [];
   setDirty(true);
@@ -675,9 +718,10 @@ function swap(from, to) {
     JSON.parse(e.data).forEach((st, i) => { INK.pages[i].strokes = st; renderPage(i); });
     sel.ids.clear(); renderSelection(); setDirty(true); return;
   }
-  to.push({ pi: e.pi, data: JSON.stringify(INK.pages[e.pi].strokes) });
-  INK.pages[e.pi].strokes = JSON.parse(e.data);
-  sel.ids = new Set([...sel.ids].filter(id => INK.pages[e.pi].strokes.some(s => s.id === id)));
+  to.push({ pi: e.pi, data: pageState(e.pi) });
+  restorePage(e.pi, e.data);
+  const ids = new Set([...INK.pages[e.pi].strokes, ...imagesOf(e.pi)].map(x => x.id));
+  sel.ids = new Set([...sel.ids].filter(id => ids.has(id)));
   renderPage(e.pi); setDirty(true);
 }
 
@@ -686,6 +730,7 @@ function deleteSelection() {
   if (sel.page < 0 || !sel.ids.size) return;
   snapshot(sel.page);
   INK.pages[sel.page].strokes = INK.pages[sel.page].strokes.filter(s => !sel.ids.has(s.id));
+  if (INK.pages[sel.page].images) INK.pages[sel.page].images = imagesOf(sel.page).filter(im => !sel.ids.has(im.id));
   const pi = sel.page; sel.ids.clear(); renderPage(pi);
 }
 function moveSelection(dx, dy) {
@@ -693,12 +738,15 @@ function moveSelection(dx, dy) {
   snapshot(sel.page);
   for (const s of INK.pages[sel.page].strokes)
     if (sel.ids.has(s.id)) s.pts = s.pts.map(([x, y, p]) => [x + dx, y + dy, p]);
+  for (const im of imagesOf(sel.page))
+    if (sel.ids.has(im.id)) im.bbox = im.bbox.map((v, k) => +(v + (k % 2 ? dy : dx)).toFixed(2));
   renderPage(sel.page);
 }
-function applyToSelection(fn) {
-  if (sel.page < 0 || !sel.ids.size) return false;
+function applyToSelection(fn) {  // color and width: strokes only
+  const hit = sel.page < 0 ? [] : INK.pages[sel.page].strokes.filter(s => sel.ids.has(s.id));
+  if (!hit.length) return false;
   snapshot(sel.page);
-  for (const s of INK.pages[sel.page].strokes) if (sel.ids.has(s.id)) fn(s);
+  hit.forEach(fn);
   renderPage(sel.page);
   return true;
 }
@@ -741,7 +789,7 @@ function cancelDrag() {
   if (d.kind === "draw") { liveClear(); live.cv.classList.remove("hl"); }
   else if (d.kind === "erase") {
     const u = undoStack.pop();
-    if (d.n) { INK.pages[d.pi].strokes = JSON.parse(u.data); renderPage(d.pi); }
+    if (d.n) { restorePage(d.pi, u.data); renderPage(d.pi); }
   } else if (d.kind === "move") renderSelection();
   else if (d.kind === "box" || d.kind === "lasso") d.shape.remove();
   return d;
@@ -771,7 +819,7 @@ function onDown(pi, e) {
   if (erase || tool === "eraser") {
     snapshot(pi); drag = { kind: "erase", pi, n: 0 }; eraseAt(pi, x, y);
   } else if (tool === "select") {
-    const hit = hitTest(pi, x, y, tolUnits(pg));
+    const hit = hitItem(pi, x, y, tolUnits(pg));
     if (hit) {
       if (e.shiftKey && sel.page === pi && sel.ids.has(hit.id)) { sel.ids.delete(hit.id); renderSelection(); return; }
       if (!(sel.page === pi && sel.ids.has(hit.id))) select(pi, [hit.id], e.shiftKey);
@@ -783,7 +831,7 @@ function onDown(pi, e) {
     }
   } else if (tool === "lasso") {
     // in dense writing nearly every press lands on ink, so only the selection itself is grabbed
-    const hit = hitTest(pi, x, y, tolUnits(pg));
+    const hit = hitItem(pi, x, y, tolUnits(pg));
     if (hit && sel.page === pi && sel.ids.has(hit.id) && !e.shiftKey) drag = { kind: "move", pi, x, y, dx: 0, dy: 0 };
     else drag = { kind: "lasso", pi, x, y, cx0: e.clientX, cy0: e.clientY, far: false, add: e.shiftKey, pts: [[x, y]],
                   shape: el("path", { style: "fill:var(--sel);stroke:var(--accent)", "fill-opacity": .15, "stroke-width": 1.5,
@@ -845,14 +893,16 @@ function onUp(pi, e) {
     d.shape.remove();
     if (d.x2 !== undefined) {
       const [x0, x1] = [Math.min(d.x, d.x2), Math.max(d.x, d.x2)], [y0, y1] = [Math.min(d.y, d.y2), Math.max(d.y, d.y2)];
-      const ids = INK.pages[pi].strokes.filter(s => s.pts.some(([x, y]) => x >= x0 && x <= x1 && y >= y0 && y <= y1)).map(s => s.id);
+      const inBox = (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+      const ids = INK.pages[pi].strokes.filter(s => s.pts.some(([x, y]) => inBox(x, y))).map(s => s.id)
+        .concat(imagesOf(pi).filter(im => areaShare(im.bbox, inBox) >= 0.5).map(im => im.id));
       select(pi, ids, true);
     }
   } else if (d.kind === "lasso") {
     d.shape.remove();
     if (d.far && d.pts.length > 2) return select(pi, lassoIds(pi, d.pts), d.add);
     // a tap: pick the stroke under it, like the select tool
-    const hit = hitTest(pi, d.x, d.y, tolUnits(pages[pi]));
+    const hit = hitItem(pi, d.x, d.y, tolUnits(pages[pi]));
     if (hit && d.add && sel.page === pi && sel.ids.has(hit.id)) { sel.ids.delete(hit.id); renderSelection(); }
     else select(pi, hit ? [hit.id] : [], d.add);
   } else if (d.kind === "erase") {
@@ -878,7 +928,7 @@ const touches = new Map();  // navigating fingers: pointerId -> { x, y, pi } in 
 let gesture = null, fling = 0, scrollRest = { x: 0, y: 0 };
 function touchNavigates(pi, e) {
   if (tool !== "select" && tool !== "lasso") return penOnly();
-  const [x, y] = toPage(pages[pi], e), hit = hitTest(pi, x, y, tolUnits(pages[pi]));
+  const [x, y] = toPage(pages[pi], e), hit = hitItem(pi, x, y, tolUnits(pages[pi]));
   if (hit && sel.page === pi && sel.ids.has(hit.id)) return false;  // a finger on the selection drags it
   return tool === "select" || penOnly();  // elsewhere a finger lassoes only when it may draw
 }
@@ -931,7 +981,7 @@ function touchUp(e) {
 }
 function touchTap(pi, e) {
   if (tool !== "select" && tool !== "lasso") return;
-  const pg = pages[pi], [x, y] = toPage(pg, e), hit = hitTest(pi, x, y, 2 * tolUnits(pg));  // fingers are blunt
+  const pg = pages[pi], [x, y] = toPage(pg, e), hit = hitItem(pi, x, y, 2 * tolUnits(pg));  // fingers are blunt
   select(pi, hit ? [hit.id] : []);
 }
 function abortTouch() {  // the pen landed: the touch so far was a palm, so undo its scrolling and zooming
@@ -1277,9 +1327,9 @@ async function init() {
       hlParent = wrap = el("g", { style: "isolation:isolate" }, under);
       el("rect", { width: PW, height: h, fill: paper }, wrap);
     }
-    const gHl = el("g", { id: "hl" + i }, hlParent), gPen = el("g", {}, svg), gUi = el("g", {}, svg);
+    const gHl = el("g", { id: "hl" + i }, hlParent), gImg = el("g", {}, svg), gPen = el("g", {}, svg), gUi = el("g", {}, svg);
     div.appendChild(svg); root.appendChild(div); io.observe(div);
-    pages.push({ div, svg, gHl, gPen, gUi, h, i, dpi: 0, wpt: b[2] - b[0], near: false, under, img, wrap });
+    pages.push({ div, svg, gHl, gImg, gPen, gUi, h, i, dpi: 0, wpt: b[2] - b[0], near: false, under, img, wrap });
     applyMarkerLook(pages[i]);
     svg.addEventListener("pointerdown", e => onDown(i, e));
     svg.addEventListener("pointermove", e => onMove(i, e));
@@ -1531,7 +1581,7 @@ addEventListener("keydown", e => {
   else if (mod && k === "z") { e.preventDefault(); e.shiftKey ? swap(redoStack, undoStack) : swap(undoStack, redoStack); }
   else if (mod && k === "y") { e.preventDefault(); swap(redoStack, undoStack); }
   else if (mod && k === "s") { e.preventDefault(); save(); }
-  else if (mod && k === "a" && sel.page >= 0) { e.preventDefault(); select(sel.page, INK.pages[sel.page].strokes.map(s => s.id)); }
+  else if (mod && k === "a" && sel.page >= 0) { e.preventDefault(); select(sel.page, [...INK.pages[sel.page].strokes, ...imagesOf(sel.page)].map(x => x.id)); }
   else if (k === "delete" || k === "backspace") deleteSelection();
   else if (k === "escape") { select(-1, []); $("#cpop").classList.remove("open"); }
   else if (k.startsWith("arrow") && sel.ids.size) {  // with a selection: nudge it

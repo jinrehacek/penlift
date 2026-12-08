@@ -9,6 +9,7 @@ from django.http import FileResponse, HttpResponse, HttpResponseRedirect, JsonRe
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 
+import ink as inkmod
 import snap as snapmod
 from library import MAX_UPLOAD, BadUpload
 from worker import DPIS, MESSAGES, WorkerError
@@ -248,6 +249,18 @@ def page_image(request, note, page):
         return not_found()
     response = FileResponse(open(note.page_png(page, dpi), "rb"), content_type="image/png")  # noqa: SIM115
     del response["Content-Disposition"]
+    return response
+
+
+@require_GET
+@with_note
+def image(request, note, name):
+    path = inkmod.image_path(note.images, name)
+    if path is None or not os.path.isfile(path):
+        return not_found()
+    response = FileResponse(open(path, "rb"), content_type="image/png")  # noqa: SIM115
+    del response["Content-Disposition"]
+    response["Cache-Control"] = "max-age=31536000, immutable"  # the name is a hash of the content
     return response
 
 

@@ -7,6 +7,7 @@
   penlift worker [--data DIR] [--host 127.0.0.1]   internal note processing service
   penlift edit   note.sdocx [--port 8765]           browser editor for one file (no library)
   penlift extract note.sdocx                        write note.ink.json + note.bg.pdf only
+  penlift lift-images [--data DIR]                  make images movable in notes imported before
 
 The first run on note.sdocx writes note.ink.json next to it; later runs reuse that file, so
 edits made in the editor (or by script) carry into every export.
@@ -74,6 +75,8 @@ def main():
     d.add_argument("--no-open", action="store_true")
     x = sub.add_parser("extract")
     x.add_argument("src")
+    li = sub.add_parser("lift-images", help="make images movable in library notes imported before that existed")
+    li.add_argument("--data", help="library folder (default ~/.local/share/penlift, or $PENLIFT_DATA)")
     a = ap.parse_args()
 
     if a.cmd == "extract":
@@ -138,6 +141,19 @@ def main():
             + ["--host", a.host, "--port", str(a.port)]
             + (["--no-open"] if a.no_open else [])
         )
+    elif a.cmd == "lift-images":
+        from library import Library
+        from worker import WorkerError, data_root
+
+        lib = Library(a.data or data_root())
+        for m in lib.listing():
+            try:
+                n = lib.lift_images(m["id"])
+            except (WorkerError, ValueError) as exc:
+                print(f"{m['name']}: skipped ({exc})")
+                continue
+            if n:
+                print(f"{m['name']}: {n} images now movable")
     elif a.cmd == "worker":
         from worker import data_root, serve
 

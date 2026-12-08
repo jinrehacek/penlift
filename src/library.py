@@ -3,7 +3,7 @@
 Library layout (DIR, default ~/.local/share/penlift):
   notes/<id>/meta.json     {"id", "name", "created", "source"}
   notes/<id>/source.sdocx  (or source.pdf) as uploaded
-  notes/<id>/note.ink.json, note.bg.pdf, thumb.png
+  notes/<id>/note.ink.json, note.bg.pdf, note.images/, thumb.png
   trash/<id>/              deleted notes are moved here, never removed
   settings.json            editor settings shared by all notes (favorite pens, layout, marker look)
 """
@@ -25,7 +25,7 @@ import ink as inkmod
 import outline
 import render
 import snap as snapmod
-from worker import Worker, cache_root, read_result
+from worker import Worker, cache_root, images, read_result
 from worker_task import page_png
 
 MAX_UPLOAD = 300 * 1024 * 1024
@@ -51,6 +51,7 @@ class Note:
         self.cache = cache / "notes" / key
         self.cache.mkdir(parents=True, exist_ok=True)
         self.export_dir = self.cache / "exports" if worker else Path(path).resolve().parent
+        self.images = inkmod.images_dir(path)
         self.locks = {}
         self.guard = threading.Lock()
 
@@ -121,6 +122,14 @@ class Note:
 
     def _export_path(self, parts):
         return str(self.export_dir / (" - ".join(safe_name(p) for p in [self.name, *parts]) + ".pdf"))
+
+
+def copy_images(output, d):
+    found = images(output)
+    if found:
+        os.makedirs(os.path.join(d, "note.images"), exist_ok=True)
+    for path in found:
+        shutil.copyfile(path, os.path.join(d, "note.images", path.name))
 
 
 def safe_name(s):
@@ -203,15 +212,54 @@ class Library:
                 info = read_result(output)
                 for artifact in ("note.ink.json", "note.bg.pdf", "thumb.png"):
                     shutil.copyfile(output / artifact, os.path.join(d, artifact))
+                copy_images(output, d)
             name = os.path.splitext(os.path.basename(filename))[0]
             name = re.sub(r"_\d{6}_\d{6}( \(\d+\))?$", "", name)  # Samsung's export timestamp, browser " (1)"
-            meta = {"id": nid, "name": name, "created": time.time(), "source": os.path.basename(src), "info": info}
+            meta = {
+                "id": nid,
+                "name": name,
+                "created": time.time(),
+                "source": os.path.basename(src),
+                "info": info,
+                "images": True,  # placed images are objects in the ink, not painted into the background
+            }
             with open(os.path.join(d, "meta.json"), "w") as f:
                 json.dump(meta, f)
         except Exception:
             shutil.rmtree(d, ignore_errors=True)
             raise
         return nid
+
+    def lift_images(self, nid):
+        """Notes imported before images could move have them painted into the background. Import the kept
+        source again, then take its plain background and its images; the note's own strokes stay. The old
+        background and ink are kept as *.pre-images. Returns how many images were lifted, None if none were."""
+        d, m = self.note_dir(nid), self.meta(nid)
+        if self.worker is None or m.get("images") or m.get("source") != "source.sdocx":
+            return None
+        ink_path = os.path.join(d, "note.ink.json")
+        with self.lock, self.worker.task("import", nid, ext=".sdocx") as output:
+            self.notes.pop(nid, None)
+            fresh, ink = inkmod.load(output / "note.ink.json"), inkmod.load(ink_path)
+            if len(fresh["pages"]) != len(ink["pages"]):
+                raise ValueError("the source no longer matches the note's pages")
+            n = sum(len(p.get("images", [])) for p in fresh["pages"])
+            if n:
+                for name in ("note.bg.pdf", "note.ink.json"):
+                    if not os.path.exists(os.path.join(d, name + ".pre-images")):
+                        shutil.copyfile(os.path.join(d, name), os.path.join(d, name + ".pre-images"))
+                copy_images(output, d)
+                for page, new in zip(ink["pages"], fresh["pages"], strict=True):
+                    if new.get("images"):
+                        page["images"] = page.get("images", []) + new["images"]
+                shutil.copyfile(output / "note.bg.pdf", os.path.join(d, "note.bg.pdf.tmp"))
+                os.replace(os.path.join(d, "note.bg.pdf.tmp"), os.path.join(d, "note.bg.pdf"))
+                inkmod.save(ink, ink_path)
+            m["images"] = True
+            with open(os.path.join(d, "meta.json.tmp"), "w") as f:
+                json.dump(m, f)
+            os.replace(os.path.join(d, "meta.json.tmp"), os.path.join(d, "meta.json"))
+        return n or None
 
     def rename(self, nid, name):
         m = self.meta(nid)

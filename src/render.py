@@ -7,6 +7,7 @@ corners are slightly rounded (a band of the stroke's width, Minkowski-summed wit
 import io
 import itertools
 import math
+import os
 import sys
 
 import cairo
@@ -161,18 +162,42 @@ def layer(w, h, draw):
     return pikepdf.open(io.BytesIO(buf.getvalue()))  # caller keeps the Pdf alive
 
 
-def main(src, out, pages=None, chapter=None, marker_hides_paper=True, *, background=None):
+def draw_images(cr, placed, folder, s):
+    """Placed images, stretched to their boxes. Entries come from the browser: bad names and boxes are skipped."""
+    for im in placed:
+        if not isinstance(im, dict):
+            continue
+        path, box = inkmod.image_path(folder, im.get("file")), im.get("bbox")
+        if path is None or not os.path.isfile(path):
+            continue
+        if not (isinstance(box, list) and len(box) == 4 and all(isinstance(v, (int, float)) for v in box)):
+            continue
+        x0, y0, x1, y1 = box
+        if not (math.isfinite(x0 + y0 + x1 + y1) and x1 > x0 and y1 > y0):
+            continue
+        img = cairo.ImageSurface.create_from_png(path)
+        cr.save()
+        cr.translate(x0 * s, y0 * s)
+        cr.scale((x1 - x0) * s / img.get_width(), (y1 - y0) * s / img.get_height())
+        cr.set_source_surface(img, 0, 0)
+        cr.paint()
+        cr.restore()
+
+
+def main(src, out, pages=None, chapter=None, marker_hides_paper=True, *, background=None, images=None):
     """Render the whole document, or only `pages` (0-based, sorted) with `chapter`'s sub-bookmarks.
     marker_hides_paper: on paper pages, highlights cover the dot/line template (False: Samsung's
-    look, where the template shows through the marker)."""
+    look, where the template shows through the marker). images: the note's image folder."""
     path = inkmod.extract(src) if src.endswith(".sdocx") else src
     ink = inkmod.load(path)
     pdf = pikepdf.open(background or inkmod.background_path(path, ink))
+    folder = images or inkmod.images_dir(path)
     page_w = ink["page_w"]
     keep = set(pages) if pages is not None else None
     for i, page in enumerate(ink["pages"]):
         paper = page.get("paper")
-        if i >= len(pdf.pages) or not (page["strokes"] or paper) or (keep is not None and i not in keep):
+        placed = page.get("images") or []
+        if i >= len(pdf.pages) or not (page["strokes"] or paper or placed) or (keep is not None and i not in keep):
             continue
         box = [float(v) for v in pdf.pages[i].mediabox]
         w, h = box[2] - box[0], box[3] - box[1]
@@ -230,6 +255,9 @@ def main(src, out, pages=None, chapter=None, marker_hides_paper=True, *, backgro
             pdf.pages[i].add_underlay(lay.pages[0], rect=None)
         if hls and paper and marker_hides_paper:
             lay = layer(w, h, patch)
+            pdf.pages[i].add_overlay(lay.pages[0], rect=None)
+        if placed:  # above the page and its highlights, under the pen ink
+            lay = layer(w, h, lambda cr: draw_images(cr, placed, folder, s))
             pdf.pages[i].add_overlay(lay.pages[0], rect=None)
         if pens:
             lay = layer(w, h, over)
