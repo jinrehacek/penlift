@@ -15,6 +15,7 @@ import sys
 import threading
 import time
 import urllib.parse
+import uuid
 import zipfile
 from dataclasses import dataclass
 from email.message import Message
@@ -108,15 +109,18 @@ def listen():
 
 @pytest.fixture(params=["local", "remote"])
 def start(request, tmp_path, monkeypatch, listen):
+    alice = f"alice-{uuid.uuid4().hex}"  # a fresh owner per test: the database outlives each test's library
     monkeypatch.setenv("PENLIFT_CACHE", str(tmp_path / "cache"))
     monkeypatch.delenv("PENLIFT_WORKER_URL", raising=False)
     monkeypatch.setenv("PENLIFT_WORKER_TOKEN", "test-token")
 
-    def go(data=None, single=None, password=None):
+    def go(data=None, single=None, password=None, *, test_username=alice):
         if request.param == "remote":
             port = listen(worker.make_server(data, port=0)) if data else 0
             monkeypatch.setenv("PENLIFT_WORKER_URL", f"http://127.0.0.1:{port}")
-        srv = server.make_server(data=data, single=single, password=password, host="127.0.0.1", port=0)
+        srv = server.make_server(
+            data=data, single=single, password=password, host="127.0.0.1", port=0, test_username=test_username
+        )
         c = Client(listen(srv), password)
         c.get("/")  # the pages are what hand out the CSRF cookie
         return c
@@ -312,7 +316,7 @@ for path, mode in ((note.parent / 'outside', 'r'), (note / 'file', 'w')):
 def test_thumbnail(lib, note):
     r = lib.get(f"/api/notes/{note}/thumb.png")
     assert (r.status, r.headers["Content-Type"]) == (200, "image/png")
-    assert r.headers.get_all("Cache-Control") == ["max-age=86400"]
+    assert r.headers.get_all("Cache-Control") == ["private, max-age=86400"]
     assert r.data.startswith(b"\x89PNG")
     assert lib.get("/api/notes/missing/thumb.png").status == 404
 
@@ -400,6 +404,8 @@ def test_rename_and_trash(lib, note, tmp_path):
     assert lib.json("POST", f"/api/notes/{note}/rename", {"name": "  Algebra  "}) == (200, {"ok": True})
     assert lib.json("GET", "/api/notes")[1][0]["name"] == "Algebra"
     assert lib.json("GET", f"/n/{note}/ink")[1]["meta"]["name"] == "Algebra"
+    meta = tmp_path / "data" / "notes" / note / "meta.json"
+    assert json.loads(meta.read_text())["name"] == "Algebra"
     assert lib.json("POST", f"/api/notes/{note}/delete") == (200, {"ok": True})
     assert lib.json("GET", "/api/notes") == (200, [])
     assert lib.get(f"/n/{note}/").status == 404
@@ -411,6 +417,122 @@ def test_settings(lib):
     s = {"favorites": [{"tool": "pen", "color": "#123456"}], "markerHidesPaper": False}
     assert lib.json("POST", "/api/settings", s) == (200, {"ok": True})
     assert lib.json("GET", "/api/settings") == (200, s)
+
+
+def test_note_routes_hide_other_users_notes(start, tmp_path, lib, note):
+    data = tmp_path / "data"
+    ink = lib.json("GET", f"/n/{note}/ink")[1]["ink"]
+    export = lib.json("POST", f"/n/{note}/export", {})[1]["url"]
+    bob = start(data=str(data), test_username=f"bob-{uuid.uuid4().hex}")
+    assert bob.json("GET", "/api/notes") == (200, [])
+
+    note_dir = data / "notes" / note
+    before = {p: p.read_bytes() for p in note_dir.rglob("*") if p.is_file()}
+    routes = [
+        ("GET", "/n/{}/", None),
+        ("GET", "/n/{}/ink", None),
+        ("GET", "/n/{}/textbox", None),
+        ("GET", "/n/{}/chapters", None),
+        ("GET", "/n/{}/bg/0.png", None),
+        ("GET", "/n/{}/" + export, None),
+        ("GET", "/api/notes/{}/thumb.png", None),
+        ("POST", "/n/{}/ink", {**ink, "pages": []}),
+        ("POST", "/n/{}/snap", ink),
+        ("POST", "/n/{}/unsnap", ink),
+        ("POST", "/n/{}/snapstroke", {"page": 0, "stroke": {}}),
+        ("POST", "/n/{}/export", {"chapter": 0}),
+        ("POST", "/api/notes/{}/rename", {"name": "Bob"}),
+        ("POST", "/api/notes/{}/delete", b""),
+    ]
+    for method, path, body in routes:
+        denied = bob.request(method, path.format(note), body)
+        missing = bob.request(method, path.format("ffffffffffff"), body)
+        assert denied.status == missing.status == 404, path
+        assert denied.data == missing.data, path
+
+    assert {p: p.read_bytes() for p in note_dir.rglob("*") if p.is_file()} == before
+    assert lib.json("GET", "/api/notes")[1][0]["name"] == "Lecture"
+    assert lib.get(f"/n/{note}/" + export).status == 200
+    assert not (data / "trash" / note).exists()
+
+
+def test_settings_are_per_user(start, tmp_path, lib, note, monkeypatch):
+    import library
+
+    recorded = []
+    export = library.Note.export
+
+    def record_settings(note, chapter_index=None, marker_hides_paper=True):
+        recorded.append(marker_hides_paper)  # the render itself runs in a worker subprocess
+        return export(note, chapter_index, marker_hides_paper)
+
+    bob = start(data=str(tmp_path / "data"), test_username=f"bob-{uuid.uuid4().hex}")
+    favorites = {"favorites": [{"tool": "pen", "color": "#123456"}], "markerHidesPaper": False}
+    assert lib.json("POST", "/api/settings", favorites) == (200, {"ok": True})
+    assert bob.json("GET", "/api/settings") == (200, {})
+    assert bob.json("POST", "/api/settings", {"markerHidesPaper": True}) == (200, {"ok": True})
+    assert lib.json("GET", "/api/settings") == (200, favorites)
+
+    pdf = tmp_path / "Bob.pdf"
+    make_pdf(str(pdf), pages=1)
+    status, uploaded = bob.json("POST", "/api/upload", pdf.read_bytes(), headers={"X-Filename": pdf.name})
+    assert status == 200
+    assert [n["id"] for n in lib.json("GET", "/api/notes")[1]] == [note]
+    assert [n["id"] for n in bob.json("GET", "/api/notes")[1]] == [uploaded["id"]]
+    monkeypatch.setattr(library.Note, "export", record_settings)
+    assert lib.post(f"/n/{note}/export").status == 200
+    assert bob.post(f"/n/{uploaded['id']}/export").status == 200
+    assert recorded == [False, True]
+
+
+def test_adopts_existing_library_once(start, tmp_path, monkeypatch):
+    import ink as inkmod
+
+    server.setup()
+    from django.contrib.auth import get_user_model
+    from django.contrib.auth.hashers import make_password
+
+    from notes.models import Note, UserSettings
+    from penlift_site import middleware
+
+    username = f"implicit-{uuid.uuid4().hex}"
+    implicit = get_user_model().objects.create(username=username, password=make_password(None))
+    monkeypatch.setattr(middleware, "IMPLICIT_USER", username)
+
+    data = tmp_path / "data"
+    nid = uuid.uuid4().hex[:12]
+    d = data / "notes" / nid
+    d.mkdir(parents=True)
+    pdf = d / "source.pdf"
+    make_pdf(str(pdf), pages=1)
+    inkmod.from_pdf(str(pdf), str(d / "note"))
+    meta = {"id": nid, "name": "Old note", "created": 123.0, "source": pdf.name, "info": {"pages": 1, "strokes": 0}}
+    (d / "meta.json").write_text(json.dumps(meta))
+    for bad_meta, add_ink in ((json.dumps(meta), False), ("{", True), ("[]", True)):
+        partial = data / "notes" / uuid.uuid4().hex[:12]
+        partial.mkdir()
+        (partial / "meta.json").write_text(bad_meta)
+        if add_ink:
+            (partial / "note.ink.json").write_bytes((d / "note.ink.json").read_bytes())
+    settings = {"favorites": [{"tool": "pen", "color": "#123456"}]}
+    (data / "settings.json").write_text(json.dumps(settings))
+
+    first = start(data=str(data), test_username=None)
+    status, notes = first.json("GET", "/api/notes")
+    assert status == 200
+    (note,) = notes
+    assert {key: note[key] for key in meta} == meta
+    assert first.json("GET", "/api/settings") == (200, settings)
+
+    (d / "meta.json").write_text(json.dumps({**meta, "name": "Changed on disk"}))
+    (data / "settings.json").write_text("{}")
+    restarted = start(data=str(data), test_username=None)
+    assert restarted.json("GET", "/api/notes") == (200, notes)
+    assert restarted.json("GET", f"/n/{nid}/ink")[1]["meta"]["name"] == "Old note"
+    assert restarted.json("GET", "/api/settings") == (200, settings)
+
+    assert Note.objects.get(pk=nid).owner_id == implicit.pk
+    assert UserSettings.objects.filter(user_id=implicit.pk).count() == 1
 
 
 def test_password(start, tmp_path):

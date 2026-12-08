@@ -74,17 +74,30 @@ def post_api(view):
 
 
 def with_note(view):
-    """Looks up the note in the URL, or answers 404."""
+    """Opens the requesting user's note, or answers 404."""
 
     @functools.wraps(view)
     def wrapped(request, nid, *args, **kwargs):
         try:
-            note = library(request).get(nid)
+            note = library(request).get(nid, request.user.pk)
             if note is None:
                 return not_found(error="no such note")
             return view(request, note, *args, **kwargs)
         except WorkerError as exc:
             return worker_error(exc)
+
+    return wrapped
+
+
+def with_note_record(view):
+    """Checks ownership for routes that can use the database record without opening the note."""
+
+    @functools.wraps(view)
+    def wrapped(request, nid, *args, **kwargs):
+        record = library(request).owned_note(nid, request.user.pk)
+        if record is None:
+            return not_found(error="no such note")
+        return view(request, record, *args, **kwargs)
 
     return wrapped
 
@@ -138,15 +151,16 @@ def service_worker(request):
 @require_GET
 @library_only
 def notes(request):
-    return json_response(library(request).listing())
+    return json_response(library(request).listing(request.user.pk))
 
 
 @require_GET
 @library_only
-def thumb(request, nid):
+@with_note_record
+def thumb(request, record):
     try:
-        with open(os.path.join(library(request).note_dir(nid), "thumb.png"), "rb") as f:
-            return send(f.read(), "image/png", {"Cache-Control": "max-age=86400"})
+        with open(os.path.join(library(request).note_dir(record.pk), "thumb.png"), "rb") as f:
+            return send(f.read(), "image/png", {"Cache-Control": "private, max-age=86400"})
     except OSError:
         return not_found()
 
@@ -155,35 +169,37 @@ def thumb(request, nid):
 @library_only
 def upload(request):
     name = urllib.parse.unquote(request.headers.get("X-Filename", "upload.sdocx"))
-    return json_response({"id": library(request).upload(os.path.basename(name), request.body)})
+    return json_response({"id": library(request).upload(os.path.basename(name), request.body, request.user.pk)})
 
 
 @post_api
 @library_only
-@with_note
-def rename(request, note):
-    library(request).rename(note.id, body_json(request)["name"])
+@with_note_record
+def rename(request, record):
+    if not library(request).rename(record.pk, request.user.pk, body_json(request)["name"]):
+        return not_found(error="no such note")
     return json_response({"ok": True})
 
 
 @post_api
 @library_only
-@with_note
-def delete(request, note):
-    library(request).trash(note.id)
+@with_note_record
+def delete(request, record):
+    if not library(request).trash(record.pk, request.user.pk):
+        return not_found(error="no such note")
     return json_response({"ok": True})
 
 
 def settings(request):
     lib = library(request)
     if request.method == "GET":
-        return json_response(lib.settings())
+        return json_response(lib.settings(request.user.pk))
     return save_settings(request)
 
 
 @post_api
 def save_settings(request):
-    library(request).save_settings(body_json(request))
+    library(request).save_settings(request.user.pk, body_json(request))
     return json_response({"ok": True})
 
 
@@ -298,6 +314,6 @@ def snap_stroke(request, note):
 @with_note
 def export(request, note):
     req = body_json(request, default={})
-    out = note.export(req.get("chapter"), library(request).settings().get("markerHidesPaper", True))
+    out = note.export(req.get("chapter"), library(request).settings(request.user.pk).get("markerHidesPaper", True))
     url = "exports/" + urllib.parse.quote(os.path.basename(out))
     return json_response({"pdf": out, "name": os.path.basename(out), "url": url, "download": note.library})

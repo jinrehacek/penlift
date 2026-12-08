@@ -44,7 +44,8 @@ def basic_auth(get_response):
 
 def implicit_user(get_response):
     def middleware(request):
-        request.user = SimpleLazyObject(lambda: get_user_model().objects.get(username=IMPLICIT_USER))
+        username = request.META.get("penlift.test_username", IMPLICIT_USER)
+        request.user = SimpleLazyObject(lambda: get_user_model().objects.get(username=username))
         return get_response(request)
 
     return middleware

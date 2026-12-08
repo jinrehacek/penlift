@@ -59,7 +59,7 @@ ALLOWED_HOSTS = [h.strip() for h in os.environ.get("PENLIFT_ALLOWED_HOSTS", "*")
 DATABASES = {"default": database(os.environ.get("PENLIFT_DATABASE_URL"))}
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-INSTALLED_APPS = ["django.contrib.contenttypes", "django.contrib.auth"]
+INSTALLED_APPS = ["django.contrib.contenttypes", "django.contrib.auth", "notes"]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "penlift_site.middleware.no_store",
