@@ -40,8 +40,14 @@ const loggedIn = (r: ApiResponse): boolean => r.status === 200 && !!r.meta?.is_a
 
 /** Where to go after logging in: the page that sent us here, if it is one of ours. */
 function next(): string {
-  const n = new URLSearchParams(location.search).get("next") ?? "/";
-  return n.startsWith("/") && !n.startsWith("//") && !n.startsWith("/\\") ? n : "/";
+  // Resolve it the way the browser would (it drops tabs and newlines, so "/\t/evil.com" means "//evil.com")
+  // and keep only the path of a same-origin URL.
+  try {
+    const u = new URL(new URLSearchParams(location.search).get("next") ?? "/", location.origin);
+    return u.origin === location.origin ? u.pathname + u.search + u.hash : "/";
+  } catch {
+    return "/";
+  }
 }
 
 function show(html: string): HTMLElement {
