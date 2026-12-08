@@ -1,26 +1,41 @@
+# Penlift with accounts: the web app, the sandboxed worker and Postgres.
+# Put the settings in a .env file next to this one (see README, "Self-hosting with Docker"); at least
+# POSTGRES_PASSWORD. The web port listens on 127.0.0.1 only: put an HTTPS reverse proxy in front of it.
+# To run an image you built yourself: docker build -t penlift:local . && PENLIFT_IMAGE=penlift:local docker compose up -d
+x-image: &image ${PENLIFT_IMAGE:-ghcr.io/jinrehacek/penlift:stable}
+
 services:
-  penlift:
-    image: penlift:local
-    build: .
+  web:
+    image: *image
     ports:
-      - "8765:8765"
+      - "127.0.0.1:${PENLIFT_PORT:-8765}:8765"
     volumes:
-      - ./data:/data
+      - ${PENLIFT_DATA_DIR:-./data}:/data
       - cache:/cache
     environment:
-      PENLIFT_PASSWORD: "change-me"
+      PENLIFT_ACCOUNTS: ${PENLIFT_ACCOUNTS:-on}
+      PENLIFT_DATABASE_URL: postgres://penlift:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/penlift
+      PENLIFT_ALLOWED_HOSTS: ${PENLIFT_ALLOWED_HOSTS:-*}
+      PENLIFT_SMTP_URL: ${PENLIFT_SMTP_URL:-}
+      PENLIFT_EMAIL_FROM: ${PENLIFT_EMAIL_FROM:-}
+      PENLIFT_SECURE_COOKIES: ${PENLIFT_SECURE_COOKIES:-}
+      PENLIFT_CACHE_HOURS: ${PENLIFT_CACHE_HOURS:-72}
+      # only the reverse proxy on this host can reach the port, so its X-Forwarded-* headers are trusted
+      PENLIFT_TRUSTED_PROXY: "*"
       PENLIFT_CACHE: /cache
       PENLIFT_WORKER_URL: http://worker:8766
-      PENLIFT_WORKER_TOKEN: "${PENLIFT_WORKER_TOKEN:-}"
+      PENLIFT_WORKER_TOKEN: ${PENLIFT_WORKER_TOKEN:-}
     depends_on:
-      - worker
+      db:
+        condition: service_healthy
+      worker:
+        condition: service_started
     networks:
       - default
       - processing
     restart: unless-stopped
   worker:
-    image: penlift:local
-    pull_policy: never
+    image: *image
     command: ["./penlift", "worker", "--host", "0.0.0.0"]
     user: "10001:10001"
     read_only: true
@@ -31,16 +46,31 @@ services:
     mem_limit: 3g
     pids_limit: 64
     volumes:
-      - ./data/notes:/data/notes:ro
+      - ${PENLIFT_DATA_DIR:-./data}/notes:/data/notes:ro
       - cache:/cache
     environment:
       PENLIFT_CACHE: /cache
-      PENLIFT_WORKER_TOKEN: "${PENLIFT_WORKER_TOKEN:-}"
+      PENLIFT_WORKER_TOKEN: ${PENLIFT_WORKER_TOKEN:-}
     networks:
       - processing
+    restart: unless-stopped
+  db:
+    image: docker.io/library/postgres:17-alpine
+    environment:
+      POSTGRES_USER: penlift
+      POSTGRES_DB: penlift
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "penlift", "-d", "penlift"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
     restart: unless-stopped
 networks:
   processing:
     internal: true
 volumes:
   cache:
+  postgres:

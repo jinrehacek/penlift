@@ -238,7 +238,14 @@ def admin_main(email, password_file=None):
         sys.exit("\n".join(exc.messages))
     except ValueError as exc:
         sys.exit(str(exc))
-    print(f"admin {user.email} created; with PENLIFT_ACCOUNTS=on, it owns the existing notes from the next start")
+    from django.conf import settings
+
+    from library import Library
+
+    if settings.ACCOUNTS and hand_over(Library(str(settings.DATA_DIR), accounts=True)) == user:
+        print(f"admin {user.email} created; it owns the notes already in {settings.DATA_DIR}")
+    else:
+        print(f"admin {user.email} created")
 
 
 if __name__ == "__main__":

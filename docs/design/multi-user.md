@@ -1,6 +1,6 @@
 # Multi-user Penlift: design decisions
 
-Status: agreed 2026-12-07, not started.
+Status: agreed 2026-12-07. Steps 0 to 5 are done, step 7 is done except the share view, and step 10 has its Compose file and docs.
 
 Penlift is moving from a single-user tool to a public, non-commercial, open-source service where anyone can sign up and keep their own notes. The single-user mode stays, so anyone can still run it on their own machine without accounts or email.
 
@@ -162,21 +162,25 @@ Rough order. Each item should leave single-user mode working.
    - [x] Add an owner to every note and an owner check to every note route.
    - [x] Make settings per user.
 4. **Accounts.**
-   - [ ] Add the `PENLIFT_ACCOUNTS` switch, Postgres, django-allauth with email verification and password reset, and SMTP settings.
-   - [ ] Add per-IP rate limits and the admin switch that closes signups.
-   - [ ] Move `/data/notes` to the first admin account the first time accounts are turned on.
+   - [x] Add the `PENLIFT_ACCOUNTS` switch, Postgres, django-allauth with email verification and password reset, and SMTP settings.
+   - [x] Add per-IP rate limits and the admin switch that closes signups.
+   - [x] Move `/data/notes` to the first admin account the first time accounts are turned on.
+   - Email verification and password reset use a code typed into the page, not a link. A link opens the default browser, which on a phone doesn't share cookies with the installed app.
+   - `penlift admin EMAIL` creates an admin whose email counts as verified. Signups start closed.
+   - With accounts on, deleting a note removes its files at once. Only the operator could reach a trash folder.
 5. **Quotas.**
-   - [ ] Count originals and ink per user, with a 500 MB default that admins can edit.
-   - [ ] Reject uploads over quota.
-   - [ ] Purge exports and page images on a timer.
+   - [x] Count originals and ink per user, with a 500 MB default that admins can edit.
+   - [x] Reject uploads over quota. Ink saves are never refused, since that would lose drawing.
+   - [x] Purge exports and page images on a timer.
 6. **Share links.**
    - [ ] Add revocable secret links with optional expiry.
    - [ ] The links open a read-only editor view with a PDF download.
 7. **Frontend.**
-   - [ ] Add strict TS, Biome, an esbuild Docker build stage, and the `tsc --noEmit` and Biome jobs in CI.
+   - [x] Add strict TS, Biome, an esbuild Docker build stage, and the `tsc --noEmit` and Biome jobs in CI.
    - [ ] Split `web/editor.html` into modules.
-   - [ ] Build the signup, login, verify, reset, account and quota, and share-view pages.
-   - [ ] Clear the service worker caches on logout.
+   - [x] Build the signup, login, verify, reset, and account and quota pages.
+   - [ ] Build the share-view page (needs step 6).
+   - [x] Clear the service worker caches on logout.
 8. **Offline reading.** This builds on the read-only view from step 6.
    - [ ] Add the "keep offline" toggle to the library card menu and the editor.
    - [ ] Make the service worker cache a kept note's ink, chapters, page images and the editor's files.
@@ -189,6 +193,6 @@ Rough order. Each item should leave single-user mode working.
    - [ ] Add account deletion.
    - [ ] Set log retention and backup retention.
 10. **Deployment.**
-   - [ ] Update `compose.yaml` to pull the GHCR images and run the web app, the worker and Postgres.
+   - [x] Update `compose.yaml` to pull the GHCR images and run the web app, the worker and Postgres.
    - [ ] Add the backup job and the server's update timer, which runs `pg_dump` before every update.
-   - [ ] Document the env vars and a sample Caddy block in the README.
+   - [x] Document the env vars and a sample Caddy block in the README.
