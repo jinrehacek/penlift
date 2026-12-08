@@ -106,6 +106,7 @@ Every pull request runs the same checks in GitHub Actions, plus a dependency aud
 | V / L / P / H / E | select, lasso, pen, highlighter, stroke eraser |
 | click, Shift+click, drag empty space | select ink or an image, add to selection, box-select |
 | draw a loop with the lasso (Shift adds) | select the strokes with at least half their length inside it, and images at least half inside |
+| drag a corner of one selected image (Shift: free aspect) | resize it from the opposite corner |
 | drag selection, arrow keys (Shift = 10) | move |
 | Delete | delete selection |
 | swatch / width field | recolor / resize the selection, or set it for new strokes |
@@ -152,7 +153,7 @@ These were reverse-engineered from four notes, with help from the notes of prior
 
 Fountain-pen width follows Samsung's own rules in [src/fountain.py](src/fountain.py). Pressure, pen tilt and stroke direction set each point's width, with a floor of a third of the pen size and smoothing over time. Against a 597% screenshot from the tablet, the black ink area matches within 3%. Strokes drawn in the editor use `width × 0.45 × (0.5 + 0.5 × pressure)`.
 
-Penlift decodes rectangular images stored in Samsung’s independent RGBA `.spi` format, including handwriting converted to typeset formulas. Each image is saved as a PNG in `note.images/` and placed on its page in `note.ink.json`, so you can select, move and delete it in the editor like ink. Exports draw images above the page and its highlights and under the pen ink, with their transparency. Cropped, rotated and grouped images, other SPI frame formats, text boxes and shapes remain unsupported.
+Penlift decodes rectangular images stored in Samsung’s independent RGBA `.spi` format, including handwriting converted to typeset formulas. Each image is saved as a PNG in `note.images/` and placed on its page in `note.ink.json`, so you can select, move, resize and delete it in the editor. Exports draw images above the page and its highlights and under the pen ink, with their transparency. Cropped, rotated and grouped images, other SPI frame formats, text boxes and shapes remain unsupported.
 
 Notes imported before images could move have them painted into the background. `penlift lift-images [--data DIR]` imports each such note's kept `source.sdocx` again and takes its plain background and images, keeping your strokes. It keeps the old files as `note.bg.pdf.pre-images` and `note.ink.json.pre-images`.
 

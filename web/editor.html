@@ -193,7 +193,7 @@ body.erasing svg { cursor: cell; }
   <a class="ib" id="home" href="/" title="Library" hidden><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-6h4v6"/></svg></a>
   <button class="ib" id="tocbtn" title="Chapters (C)"><svg viewBox="0 0 24 24"><path d="M4 6h16"/><path d="M8 12h12"/><path d="M8 18h12"/><path d="M4 12h.01"/><path d="M4 18h.01"/></svg></button>
   <div class="sep"></div>
-  <button class="ib" data-tool="select" title="Select and move (V)&#10;click ink or an image · Shift+click adds · drag empty space to box-select · arrows nudge"><svg viewBox="0 0 24 24"><path d="M5 3l13 7.5-5.5 1.7L10.5 18z"/><path d="M13.5 12.5l4 4"/></svg></button>
+  <button class="ib" data-tool="select" title="Select and move (V)&#10;click ink or an image · Shift+click adds · drag empty space to box-select · arrows nudge · drag an image's corner to resize (Shift: free aspect)"><svg viewBox="0 0 24 24"><path d="M5 3l13 7.5-5.5 1.7L10.5 18z"/><path d="M13.5 12.5l4 4"/></svg></button>
   <button class="ib" data-tool="lasso" title="Lasso select (L)&#10;draw a loop: selects strokes and images mostly inside it · Shift adds · tap selects one · drag the selection to move"><svg viewBox="0 0 24 24"><path d="M7.5 15.2C4.8 14 3 12 3 9.8 3 6.1 7 3 12 3s9 3.1 9 6.8-4 6.8-9 6.8c-1 0-2-.1-2.9-.4"/><path d="M9.1 16.2c-1.3.3-2 1.3-1.6 2.4.5 1.4 2.4 1.6 2.9.3.3-.9-.2-1.9-1.3-2.7z"/><path d="M8.4 19.4L7 22"/></svg></button>
   <button class="ib" data-tool="pen" title="Pen (P)"><svg viewBox="0 0 24 24"><path d="M15 5l4 4"/><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg></button>
   <button class="ib" data-tool="highlighter" title="Highlighter (H) · hold Shift for a straight line"><svg viewBox="0 0 24 24"><path d="M9 11l6-6 4 4-6 6"/><path d="M9 11l-3 4 3 3 4-3"/><path d="M6 15l-3 4h5"/></svg></button>
@@ -330,6 +330,27 @@ function hitImage(pi, x, y) {
 function hitItem(pi, x, y, tol) {
   const s = hitTest(pi, x, y, tol);
   return s && s.tool !== "highlighter" ? s : hitImage(pi, x, y) || s;
+}
+// one selected image gets a handle at each corner (0 top left, clockwise); dragging one scales it
+// from the opposite corner, keeping its aspect ratio unless Shift is held
+function soleImage() {
+  if (sel.page < 0 || sel.ids.size !== 1) return null;
+  const [id] = sel.ids;
+  return imagesOf(sel.page).find(im => im.id === id) || null;
+}
+const CORNERS = [[0, 1], [2, 1], [2, 3], [0, 3]];
+function hitHandle(pi, x, y, tol) {
+  const im = pi === sel.page && soleImage();
+  return im ? CORNERS.findIndex(([i, j]) => Math.hypot(x - im.bbox[i], y - im.bbox[j]) <= 2 * tol) : -1;
+}
+function resizedBox(b, corner, x, y, free) {
+  const sx = corner === 1 || corner === 2 ? 1 : -1, sy = corner >= 2 ? 1 : -1;
+  const ax = sx > 0 ? b[0] : b[2], ay = sy > 0 ? b[1] : b[3];  // the corner that stays put
+  const w0 = b[2] - b[0], h0 = b[3] - b[1], MIN = 8;
+  let w = Math.max(MIN, sx * (x - ax)), h = Math.max(MIN, sy * (y - ay));
+  if (!free) { const k = Math.max(w / w0, h / h0, MIN / Math.min(w0, h0)); w = w0 * k; h = h0 * k; }
+  const ex = ax + sx * w, ey = ay + sy * h, r = (v) => +v.toFixed(2);
+  return [r(Math.min(ax, ex)), r(Math.min(ay, ey)), r(Math.max(ax, ex)), r(Math.max(ay, ey))];
 }
 // share of an image's area for which inside(x, y) holds, on an 8 x 8 grid
 function areaShare(b, inside) {
@@ -548,6 +569,13 @@ function renderSelection(dx = 0, dy = 0) {
     el("rect", { x: b[0], y: b[1], width: b[2] - b[0], height: b[3] - b[1], fill: "none", style: "stroke:var(--sel)",
                  "stroke-width": 5, "vector-effect": "non-scaling-stroke", ...tr }, ui);
     B = [Math.min(B[0], b[0]), Math.min(B[1], b[1]), Math.max(B[2], b[2]), Math.max(B[3], b[3])];
+  }
+  const one = soleImage();
+  if (one) {
+    const h = 10 / 7 * tolUnits(pg);
+    for (const [i, j] of CORNERS)
+      el("rect", { x: one.bbox[i] - h / 2, y: one.bbox[j] - h / 2, width: h, height: h, style: "fill:var(--bar);stroke:var(--accent)",
+                   "stroke-width": 1.5, "vector-effect": "non-scaling-stroke", ...tr }, ui);
   }
   el("rect", { x: B[0] - 4, y: B[1] - 4, width: B[2] - B[0] + 8, height: B[3] - B[1] + 8, fill: "none",
                style: "stroke:var(--accent)", "stroke-width": 1.5, "stroke-dasharray": "6 4",
@@ -791,6 +819,7 @@ function cancelDrag() {
     const u = undoStack.pop();
     if (d.n) { restorePage(d.pi, u.data); renderPage(d.pi); }
   } else if (d.kind === "move") renderSelection();
+  else if (d.kind === "resize") { d.im.bbox = d.b0; renderPage(d.pi); }
   else if (d.kind === "box" || d.kind === "lasso") d.shape.remove();
   return d;
 }
@@ -818,6 +847,9 @@ function onDown(pi, e) {
   pg.svg.setPointerCapture(e.pointerId);
   if (erase || tool === "eraser") {
     snapshot(pi); drag = { kind: "erase", pi, n: 0 }; eraseAt(pi, x, y);
+  } else if ((tool === "select" || tool === "lasso") && hitHandle(pi, x, y, tolUnits(pg)) >= 0) {
+    const im = soleImage();
+    drag = { kind: "resize", pi, im, corner: hitHandle(pi, x, y, tolUnits(pg)), b0: im.bbox.slice() };
   } else if (tool === "select") {
     const hit = hitItem(pi, x, y, tolUnits(pg));
     if (hit) {
@@ -849,11 +881,20 @@ function onDown(pi, e) {
 function onMove(pi, e) {
   if (e.pointerType === "pen") penLast = performance.now();  // hovering counts: the hand is on the screen
   if (touches.has(e.pointerId)) return touchMove(e);
+  if (!drag && e.pointerType !== "touch" && (tool === "select" || tool === "lasso")) {  // hovering a handle
+    const pg = pages[pi], [x, y] = toPage(pg, e), h = hitHandle(pi, x, y, tolUnits(pg));
+    pg.svg.style.cursor = h < 0 ? "" : h % 2 ? "nesw-resize" : "nwse-resize";
+  }
   if (!drag || drag.pi !== pi || drag.id !== e.pointerId) return;
   drag.cx = e.clientX; drag.cy = e.clientY;
   const pg = pages[pi], [x, y] = toPage(pg, e);
   if (drag.kind === "move") {
     drag.dx = x - drag.x; drag.dy = y - drag.y; renderSelection(drag.dx, drag.dy);
+  } else if (drag.kind === "resize") {
+    const b = drag.im.bbox = resizedBox(drag.b0, drag.corner, x, y, e.shiftKey);
+    const node = pg.gImg.querySelector(`[data-id="${CSS.escape(drag.im.id)}"]`);
+    if (node) [["x", b[0]], ["y", b[1]], ["width", b[2] - b[0]], ["height", b[3] - b[1]]].forEach(([k, v]) => node.setAttribute(k, v));
+    renderSelection();
   } else if (drag.kind === "box") {
     const r = drag.shape;
     r.setAttribute("x", Math.min(x, drag.x)); r.setAttribute("y", Math.min(y, drag.y));
@@ -889,6 +930,11 @@ function onUp(pi, e) {
   if (d.kind === "move") {
     renderSelection();
     moveSelection(d.dx, d.dy);
+  } else if (d.kind === "resize") {
+    const b = d.im.bbox;
+    if (b.every((v, k) => v === d.b0[k])) return;
+    d.im.bbox = d.b0; snapshot(pi); d.im.bbox = b;  // the undo step holds the size before the drag
+    renderPage(pi);
   } else if (d.kind === "box") {
     d.shape.remove();
     if (d.x2 !== undefined) {
@@ -929,6 +975,7 @@ let gesture = null, fling = 0, scrollRest = { x: 0, y: 0 };
 function touchNavigates(pi, e) {
   if (tool !== "select" && tool !== "lasso") return penOnly();
   const [x, y] = toPage(pages[pi], e), hit = hitItem(pi, x, y, tolUnits(pages[pi]));
+  if (hitHandle(pi, x, y, tolUnits(pages[pi])) >= 0) return false;  // a finger on a corner handle resizes
   if (hit && sel.page === pi && sel.ids.has(hit.id)) return false;  // a finger on the selection drags it
   return tool === "select" || penOnly();  // elsewhere a finger lassoes only when it may draw
 }

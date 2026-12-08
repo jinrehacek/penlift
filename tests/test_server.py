@@ -501,7 +501,7 @@ def pixel(pdf_bytes, x, y, tmp_path):
         return im.convert("RGB").getpixel((x, y))
 
 
-def test_placed_images_move_in_the_export(lib, note, tmp_path):
+def test_placed_images_move_and_resize_in_the_export(lib, note, tmp_path):
     name = red_png(tmp_path / "data" / "notes" / note / "note.images")
     r = lib.get(f"/n/{note}/img/{name}")
     assert (r.status, r.headers["Content-Type"]) == (200, "image/png")
@@ -523,6 +523,11 @@ def test_placed_images_move_in_the_export(lib, note, tmp_path):
     pdf = lib.get(f"/n/{note}/{lib.json('POST', f'/n/{note}/export', {})[1]['url']}").data
     assert pixel(pdf, 103, 72, tmp_path) != (255, 0, 0)
     assert pixel(pdf, 392, 444, tmp_path) == (255, 0, 0)
+
+    image["bbox"] = [800, 1000, 1400, 1300]  # resized: 330-578 x 413-537 pt
+    assert lib.json("POST", f"/n/{note}/ink", ink) == (200, {"saved": True})
+    pdf = lib.get(f"/n/{note}/{lib.json('POST', f'/n/{note}/export', {})[1]['url']}").data
+    assert pixel(pdf, 550, 520, tmp_path) == (255, 0, 0)
 
 
 def test_import_images_are_checked(tmp_path):
