@@ -177,7 +177,7 @@ Rough order. Each item should leave single-user mode working.
    - [ ] The links open a read-only editor view with a PDF download.
 7. **Frontend.**
    - [x] Add strict TS, Biome, an esbuild Docker build stage, and the `tsc --noEmit` and Biome jobs in CI.
-   - [ ] Split `web/editor.html` into modules.
+   - [x] Split `web/editor.html` into modules.
    - [x] Build the signup, login, verify, reset, and account and quota pages.
    - [ ] Build the share-view page (needs step 6).
    - [x] Clear the service worker caches on logout.
