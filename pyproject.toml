@@ -73,4 +73,6 @@ types = { cmd = "ty check", help = "Type-check Python" }
 test = { cmd = "pytest --cov --cov-report=term-missing", help = "Run tests with coverage" }
 audit = { shell = "uv export --frozen --no-dev --no-emit-project --format requirements-txt | pip-audit --strict --disable-pip --no-deps --requirement /dev/stdin", help = "Check dependencies for known vulnerabilities" }
 workflows = { cmd = "zizmor --offline .github", help = "Check GitHub workflows for security problems" }
-check = { sequence = ["lint", "types", "test", "workflows"], help = "Everything CI runs on code" }
+web = { cmd = "npm run check", help = "Lint, format-check and type-check the TypeScript" }
+build = { cmd = "npm run build", help = "Bundle the frontend into web/dist (the server and tests need it)" }
+check = { sequence = ["lint", "types", "web", "build", "test", "workflows"], help = "Everything CI runs on code" }

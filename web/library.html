@@ -59,6 +59,17 @@ body.dragging #drop { display: grid; }
   border: 1px solid var(--line); box-shadow: var(--shadow); font-size: 13px; color: var(--muted); }
 #toast:empty { display: none; }
 .card.uploading .thumb { display: grid; place-items: center; color: var(--muted); font-size: 12px; }
+#account { display: grid; grid-template-columns: auto auto; gap: 2px 12px; align-items: center; font-size: 12px; }
+#account[hidden] { display: none; }
+#who { color: var(--fg); text-decoration: none; font-weight: 600; max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#who:hover { text-decoration: underline; }
+#usage { color: var(--muted); grid-column: 1; }
+#usagebar { grid-column: 1; height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
+#usagebar span { display: block; height: 100%; width: 0; background: var(--accent); }
+#logout { grid-column: 2; grid-row: 1 / span 3; }
+.link { border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; padding: 4px; }
+.link:hover { text-decoration: underline; }
+@media (max-width: 640px) { #account #usage, #account #usagebar { display: none; } }
 .bar { height: 3px; background: var(--accent); width: 0; transition: width .2s; }
 </style>
 </head>
@@ -70,122 +81,15 @@ body.dragging #drop { display: grid; }
   <input id="q" type="search" placeholder="Search notes" aria-label="Search notes">
   <button class="btn" id="up"><svg viewBox="0 0 24 24"><path d="M12 20V9"/><path d="M7 14l5-5 5 5"/><path d="M5 4h14"/></svg>Upload</button>
   <input id="file" type="file" accept=".sdocx,.pdf" multiple hidden>
+  <div id="account" hidden>
+    <a id="who" href="/account" title="Account"></a>
+    <div id="usage" title="Storage used"></div><div id="usagebar"><span></span></div>
+    <button id="logout" class="link">Log out</button>
+  </div>
 </header>
 <main><div id="grid"></div></main>
 <div id="drop">Drop .sdocx or .pdf files to add them</div>
 <div id="toast"></div>
-<script>
-"use strict";
-// writes carry the CSRF token from the cookie the page came with; the server refuses them without it
-const csrf = () => (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/) || [])[1] || "";
-const post = (url, body) => fetch(url, { method: "POST", body, headers: { "X-CSRFToken": csrf() } });
-const $ = (q) => document.querySelector(q);
-let NOTES = [];
-let toastTimer = 0;
-const toast = (t, ms = 3000) => { $("#toast").textContent = t; clearTimeout(toastTimer); if (ms) toastTimer = setTimeout(() => $("#toast").textContent = "", ms); };
-
-function ago(t) {
-  const s = Date.now() / 1000 - t;
-  if (s < 60) return "just now";
-  if (s < 3600) return Math.floor(s / 60) + " min ago";
-  if (s < 86400) return Math.floor(s / 3600) + " h ago";
-  if (s < 86400 * 30) return Math.floor(s / 86400) + " d ago";
-  return new Date(t * 1000).toLocaleDateString();
-}
-async function load() {
-  NOTES = await (await fetch("/api/notes")).json();
-  render();
-}
-function render() {
-  const q = $("#q").value.trim().toLowerCase();
-  const grid = $("#grid"); grid.replaceChildren();
-  const list = NOTES.filter(n => !q || n.name.toLowerCase().includes(q));
-  if (!list.length) {
-    const e = document.createElement("div"); e.className = "empty";
-    e.innerHTML = NOTES.length ? "<b>No notes match</b>" : "<b>No notes yet</b>Drop Samsung Notes .sdocx exports or any PDF here, or use Upload.";
-    grid.appendChild(e); return;
-  }
-  for (const n of list) {
-    const a = document.createElement("a"); a.className = "card"; a.href = `/n/${n.id}/`;
-    a.innerHTML = `<div class="thumb"></div><div class="meta"><div class="name"></div><div class="sub"></div></div>
-      <button class="more" title="More"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>`;
-    a.querySelector(".thumb").style.backgroundImage = `url(/api/notes/${n.id}/thumb.png)`;
-    a.querySelector(".name").textContent = n.name; a.title = n.name;
-    const bits = [];
-    if (n.pages) bits.push(n.pages + " pages");
-    if (n.strokes) bits.push(n.strokes + " strokes");
-    bits.push(ago(n.modified));
-    a.querySelector(".sub").textContent = bits.join(" · ");
-    a.querySelector(".more").onclick = (e) => { e.preventDefault(); e.stopPropagation(); menu(e.currentTarget, n); };
-    grid.appendChild(a);
-  }
-}
-function closeMenu() { document.querySelectorAll(".menu").forEach(m => m.remove()); }
-function menu(btn, n) {
-  closeMenu();
-  const m = document.createElement("div"); m.className = "menu";
-  const items = [
-    ["Open", () => location.href = `/n/${n.id}/`],
-    ["Export PDF", () => exportNote(n)],
-    ["Rename", async () => {
-      const name = prompt("Name", n.name); if (!name || name === n.name) return;
-      await post(`/api/notes/${n.id}/rename`, JSON.stringify({ name })); load();
-    }],
-    ["Delete", async () => {
-      if (!confirm(`Delete “${n.name}”? It moves to the library's trash folder.`)) return;
-      await post(`/api/notes/${n.id}/delete`); toast("moved to trash"); load();
-    }, "danger"],
-  ];
-  for (const [label, fn, cls] of items) {
-    const b = document.createElement("button"); b.textContent = label; if (cls) b.className = cls;
-    b.onclick = () => { closeMenu(); fn(); }; m.appendChild(b);
-  }
-  document.body.appendChild(m);
-  const r = btn.getBoundingClientRect();
-  m.style.top = (r.bottom + 6) + "px"; m.style.left = Math.min(innerWidth - 170, r.right - 160) + "px";
-}
-addEventListener("click", (e) => { if (!e.target.closest(".menu")) closeMenu(); });
-async function exportNote(n) {
-  toast(`exporting “${n.name}”…`, 0);
-  const r = await post(`/n/${n.id}/export`, "{}");
-  if (!r.ok) { toast("export failed"); return; }
-  const j = await r.json();
-  const a = document.createElement("a"); a.href = `/n/${n.id}/` + j.url; a.download = j.name; document.body.appendChild(a); a.click(); a.remove();
-  toast("downloaded " + j.name);
-}
-function upload(files) {
-  const ok = [...files].filter(f => /\.(sdocx|pdf)$/i.test(f.name));
-  if (!ok.length) { toast("only .sdocx and .pdf files"); return; }
-  let left = ok.length;
-  for (const f of ok) {
-    const card = document.createElement("div"); card.className = "card uploading";
-    card.innerHTML = `<div class="thumb">uploading…</div><div class="bar"></div><div class="meta"><div class="name"></div><div class="sub">${(f.size / 1e6).toFixed(1)} MB</div></div>`;
-    card.querySelector(".name").textContent = f.name;
-    const grid = $("#grid"); grid.querySelector(".empty")?.remove(); grid.prepend(card);
-    const x = new XMLHttpRequest();
-    x.open("POST", "/api/upload");
-    x.setRequestHeader("X-Filename", encodeURIComponent(f.name));
-    x.setRequestHeader("X-CSRFToken", csrf());
-    x.upload.onprogress = (e) => { if (e.lengthComputable) card.querySelector(".bar").style.width = (100 * e.loaded / e.total) + "%"; };
-    x.upload.onload = () => { card.querySelector(".thumb").textContent = "decoding…"; };
-    x.onload = () => {
-      if (x.status !== 200) { let m = "upload failed"; try { m = JSON.parse(x.responseText).error || m; } catch {} toast(`${f.name}: ${m}`, 6000); }
-      if (--left === 0) load();
-    };
-    x.onerror = () => { toast(`${f.name}: upload failed`, 6000); if (--left === 0) load(); };
-    x.send(f);
-  }
-}
-$("#up").onclick = () => $("#file").click();
-$("#file").onchange = () => { upload($("#file").files); $("#file").value = ""; };
-$("#q").oninput = render;
-let depth = 0;
-addEventListener("dragenter", (e) => { if ([...e.dataTransfer.types].includes("Files")) { depth++; document.body.classList.add("dragging"); } });
-addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; document.body.classList.remove("dragging"); } });
-addEventListener("dragover", (e) => e.preventDefault());
-addEventListener("drop", (e) => { e.preventDefault(); depth = 0; document.body.classList.remove("dragging"); upload(e.dataTransfer.files); });
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
-load();
-</script>
+<script type="module" src="/static/library.js"></script>
 </body>
 </html>

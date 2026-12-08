@@ -1,0 +1,18 @@
+{
+  "name": "penlift-web",
+  "private": true,
+  "type": "module",
+  "description": "Penlift's browser code: strict TypeScript, bundled by esbuild into web/dist",
+  "scripts": {
+    "build": "esbuild library=web/src/library.ts editor=web/src/editor/main.ts account=web/src/account.ts sw=web/src/sw.ts --bundle --format=esm --target=es2022 --minify --sourcemap --outdir=web/dist",
+    "watch": "npm run build -- --watch",
+    "types": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.sw.json",
+    "lint": "biome ci web/src",
+    "check": "npm run lint && npm run types"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2"
+  }
+}

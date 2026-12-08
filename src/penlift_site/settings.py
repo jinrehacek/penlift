@@ -158,6 +158,9 @@ LOGIN_URL = "/login"
 SECURE_COOKIES = flag("PENLIFT_SECURE_COOKIES", ACCOUNTS)
 SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = SECURE_COOKIES
 SESSION_COOKIE_SAMESITE = "Lax"
+# A login lasts until the browser closes, unless the login form's "keep me logged in" box asks for a month.
+SESSION_EXPIRE_AT_BROWSER_CLOSE = True
+SESSION_COOKIE_AGE = 30 * 24 * 3600
 
 # allauth: email and password only, verified by a code typed into the page. An emailed link would open the
 # default browser, which on a phone does not share cookies with the installed app.
@@ -178,7 +181,6 @@ ACCOUNT_EMAIL_VERIFICATION = "mandatory"
 ACCOUNT_EMAIL_VERIFICATION_BY_CODE_ENABLED = True
 ACCOUNT_PASSWORD_RESET_BY_CODE_ENABLED = True
 ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION = True
-ACCOUNT_SESSION_REMEMBER = None  # the login form's "remember me" box decides
 ACCOUNT_EMAIL_SUBJECT_PREFIX = "[Penlift] "
 ACCOUNT_RATE_LIMITS = {
     "signup": "5/h/ip",

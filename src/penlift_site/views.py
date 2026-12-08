@@ -151,7 +151,11 @@ def manifest(request):
 
 @require_GET
 def service_worker(request):
-    return send(read_file("sw.js"), "text/javascript", {"Service-Worker-Allowed": "/"})
+    try:
+        body = read_file(os.path.join("dist", "sw.js"))
+    except FileNotFoundError:
+        return not_found(error="the frontend is not built: npm ci && npm run build")
+    return send(body, "text/javascript", {"Service-Worker-Allowed": "/"})
 
 
 # ---------------- accounts ----------------
@@ -179,6 +183,13 @@ def account(request):
             "quota": Quota.limit_for(user.pk),
         }
     )
+
+
+@post_api
+def remember(request):
+    """The login form's "keep me logged in" box: a month-long session instead of one that ends with the browser."""
+    request.session.set_expiry(django_settings.SESSION_COOKIE_AGE if body_json(request)["remember"] is True else 0)
+    return json_response({"ok": True})
 
 
 def admin_login(request, extra_context=None):

@@ -112,6 +112,12 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build
       - run: uv run --no-sync pytest --cov --cov-report=term-missing
       - name: Server tests on Postgres
         env:
@@ -122,6 +128,25 @@ jobs:
         run: |
           echo '### Coverage' >> "$GITHUB_STEP_SUMMARY"
           uv run --no-sync coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
+
+  web:
+    # the TypeScript frontend: Biome lint and format, then tsc in strict mode
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npx biome ci --reporter=github web/src
+      - run: npm run types
+      - run: npm run build
 
   audit:
     needs: changes

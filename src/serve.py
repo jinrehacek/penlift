@@ -95,11 +95,11 @@ def hand_over(lib):
 
 def create_admin(email, password):
     """An admin account whose email counts as verified, so it can log in without a mail server."""
+    setup()
     from allauth.account.models import EmailAddress
     from django.contrib.auth import get_user_model, password_validation
     from django.db import transaction
 
-    setup()
     email = email.strip().lower()  # allauth looks addresses up in lower case
     if "@" not in email:
         raise ValueError("not an email address")

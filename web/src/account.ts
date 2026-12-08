@@ -1,0 +1,287 @@
+// Login, signup, email verification, password reset and the account page. One page, routed by its path.
+// Everything goes through django-allauth's JSON API for browsers; codes arrive by email and are typed in here,
+// so an installed app never has to follow a link that opens in another browser.
+import { $, clearCaches, csrf, formatBytes, logout, me } from "./common";
+
+const API = "/_allauth/browser/v1";
+
+interface ApiError {
+  message: string;
+  code?: string;
+  param?: string;
+}
+interface Flow {
+  id: string;
+  is_pending?: boolean;
+}
+interface ApiResponse {
+  status: number;
+  errors?: ApiError[];
+  data?: { flows?: Flow[]; user?: { email: string }; account?: { is_open_for_signup?: boolean } };
+  meta?: { is_authenticated?: boolean };
+}
+
+async function api(method: string, path: string, body?: object): Promise<ApiResponse> {
+  const r = await fetch(API + path, {
+    method,
+    headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
+    body: body ? JSON.stringify(body) : null,
+  });
+  if (r.status === 429) return { status: 429, errors: [{ message: "Too many attempts. Wait a few minutes." }] };
+  try {
+    return (await r.json()) as ApiResponse;
+  } catch {
+    return { status: r.status, errors: [{ message: "Something went wrong. Try again." }] };
+  }
+}
+
+const pending = (r: ApiResponse, id: string): boolean => !!r.data?.flows?.some((f) => f.id === id && f.is_pending);
+const loggedIn = (r: ApiResponse): boolean => r.status === 200 && !!r.meta?.is_authenticated;
+
+/** Where to go after logging in: the page that sent us here, if it is one of ours. */
+function next(): string {
+  const n = new URLSearchParams(location.search).get("next") ?? "/";
+  return n.startsWith("/") && !n.startsWith("//") && !n.startsWith("/\\") ? n : "/";
+}
+
+function show(html: string): HTMLElement {
+  const view = $("#view");
+  view.innerHTML = html;
+  return view;
+}
+
+function message(text: string, kind: "error" | "ok" = "error"): void {
+  const m = $("#msg");
+  m.className = `msg ${kind}`;
+  m.textContent = text;
+}
+
+function errors(r: ApiResponse): void {
+  message(r.errors?.map((e) => e.message).join(" ") || "Something went wrong. Try again.");
+}
+
+/** Wires a form: disables the button while the request runs, and shows errors the handler doesn't take. */
+function onSubmit(handler: (data: FormData) => Promise<void>): void {
+  const form = $<HTMLFormElement>("form");
+  const button = $<HTMLButtonElement>("button.primary", form);
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    message("");
+    button.disabled = true;
+    try {
+      await handler(new FormData(form));
+    } catch {
+      message("No connection to the server. Try again.");
+    } finally {
+      button.disabled = false;
+    }
+  };
+}
+
+const field = (data: FormData, name: string): string => String(data.get(name) ?? "").trim();
+
+function go(path: string): void {
+  history.pushState(null, "", path);
+  void route();
+}
+
+/** In-page links (data-go) switch views without a reload, keeping ?next=. */
+function wireLinks(): void {
+  for (const a of document.querySelectorAll<HTMLAnchorElement>("a[data-go]")) {
+    a.onclick = (e) => {
+      e.preventDefault();
+      go(a.pathname + location.search);
+    };
+  }
+}
+
+async function login(): Promise<void> {
+  document.title = "Log in · Penlift";
+  show(`<h1>Log in</h1>
+    <form>
+      <label for="email">Email</label><input id="email" name="email" type="email" autocomplete="username" required autofocus>
+      <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
+      <label class="check"><input type="checkbox" name="remember"> Keep me logged in on this device</label>
+      <button class="primary">Log in</button>
+      <p id="msg" class="msg"></p>
+    </form>
+    <div class="links"><a href="/reset" data-go>Forgot your password?</a><a href="/signup" data-go id="signup" hidden>Create an account</a></div>`);
+  wireLinks();
+  void api("GET", "/config").then((c) => {
+    if (c.data?.account?.is_open_for_signup) $("#signup").hidden = false;
+  });
+  onSubmit(async (data) => {
+    const r = await api("POST", "/auth/login", { email: field(data, "email"), password: String(data.get("password")) });
+    if (loggedIn(r) || r.status === 409) {
+      await fetch("/api/account/remember", {
+        method: "POST",
+        headers: { "X-CSRFToken": csrf() },
+        body: JSON.stringify({ remember: data.get("remember") === "on" }),
+      });
+      location.href = next();
+    } else if (pending(r, "verify_email")) go(`/verify${location.search}`);
+    else errors(r);
+  });
+}
+
+async function signup(): Promise<void> {
+  document.title = "Create an account · Penlift";
+  show(`<h1>Create an account</h1>
+    <p class="lead">We'll email you a code to confirm the address.</p>
+    <form>
+      <label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required autofocus>
+      <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="10" required>
+      <p class="small">At least 10 characters.</p>
+      <button class="primary">Create account</button>
+      <p id="msg" class="msg"></p>
+    </form>
+    <div class="links"><a href="/login" data-go>I have an account</a></div>`);
+  wireLinks();
+  onSubmit(async (data) => {
+    const r = await api("POST", "/auth/signup", {
+      email: field(data, "email"),
+      password: String(data.get("password")),
+    });
+    if (r.status === 403) message("Signups are closed on this server.");
+    else if (pending(r, "verify_email")) go("/verify");
+    else if (loggedIn(r)) location.href = "/";
+    else errors(r);
+  });
+}
+
+async function verify(): Promise<void> {
+  document.title = "Confirm your email · Penlift";
+  const session = await api("GET", "/auth/session");
+  if (!pending(session, "verify_email")) {
+    show(`<h1>Confirm your email</h1>
+      <p class="lead">There is no code waiting. Log in, and if your address still needs confirming, we'll send a new one.</p>
+      <div class="links"><a href="/login" data-go>Log in</a></div>`);
+    wireLinks();
+    return;
+  }
+  show(`<h1>Confirm your email</h1>
+    <p class="lead">We sent you a code. Type it here. It works for 15 minutes.</p>
+    <form>
+      <label for="code">Code</label><input id="code" name="code" class="code" type="text" autocomplete="one-time-code" required autofocus spellcheck="false">
+      <button class="primary">Confirm</button>
+      <p id="msg" class="msg"></p>
+    </form>
+    <div class="links"><button class="link" id="resend" type="button">Send a new code</button><a href="/login" data-go>Back to log in</a></div>`);
+  wireLinks();
+  $("#resend").onclick = async () => {
+    const r = await api("POST", "/auth/email/verify/resend");
+    if (r.status === 200) message("A new code is on its way.", "ok");
+    else errors(r);
+  };
+  onSubmit(async (data) => {
+    const r = await api("POST", "/auth/email/verify", { key: field(data, "code").toUpperCase() });
+    if (loggedIn(r)) location.href = next();
+    else if (r.status === 409) go("/login");
+    else errors(r);
+  });
+}
+
+async function reset(): Promise<void> {
+  document.title = "Reset your password · Penlift";
+  const session = await api("GET", "/auth/session");
+  if (pending(session, "password_reset_by_code")) return resetWithCode();
+  show(`<h1>Reset your password</h1>
+    <p class="lead">We'll email you a code to set a new one.</p>
+    <form>
+      <label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required autofocus>
+      <button class="primary">Send code</button>
+      <p id="msg" class="msg"></p>
+    </form>
+    <div class="links"><a href="/login" data-go>Back to log in</a></div>`);
+  wireLinks();
+  onSubmit(async (data) => {
+    const r = await api("POST", "/auth/password/request", { email: field(data, "email") });
+    if (pending(r, "password_reset_by_code") || r.status === 200) resetWithCode();
+    else errors(r);
+  });
+}
+
+function resetWithCode(): void {
+  show(`<h1>Set a new password</h1>
+    <p class="lead">If that address has an account, we sent it a code. It works for a few minutes.</p>
+    <form>
+      <label for="code">Code</label><input id="code" name="code" class="code" type="text" autocomplete="one-time-code" required autofocus spellcheck="false">
+      <label for="password">New password</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="10" required>
+      <button class="primary">Set password</button>
+      <p id="msg" class="msg"></p>
+    </form>
+    <div class="links"><a href="/login" data-go>Back to log in</a></div>`);
+  wireLinks();
+  onSubmit(async (data) => {
+    const r = await api("POST", "/auth/password/reset", {
+      key: field(data, "code").toUpperCase(),
+      password: String(data.get("password")),
+    });
+    if (loggedIn(r)) location.href = "/";
+    else if (r.status === 401) {
+      history.pushState(null, "", "/login");
+      await login();
+      message("Password changed. Log in with the new one.", "ok");
+    } else errors(r);
+  });
+}
+
+async function account(): Promise<void> {
+  document.title = "Account · Penlift";
+  const info = await me();
+  if (!info.user) {
+    location.href = "/login?next=/account";
+    return;
+  }
+  const used = info.usage ?? 0;
+  const quota = info.quota ?? 1;
+  const view = show(`<h1>Account</h1>
+    <div class="row"><span class="small">Email</span><b id="email"></b></div>
+    <h2>Storage</h2>
+    <div class="bar"><span></span></div>
+    <div class="row small"><span id="used"></span><span id="quota"></span></div>
+    <p class="small">Uploaded files and your ink count. Page images and exported PDFs don't.</p>
+    <hr>
+    <h2>Change password</h2>
+    <form>
+      <label for="current">Current password</label><input id="current" name="current" type="password" autocomplete="current-password" required>
+      <label for="password">New password</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="10" required>
+      <button class="primary">Change password</button>
+      <p id="msg" class="msg"></p>
+    </form>
+    <div class="actions"><a class="secondary" href="/">← Library</a><a href="/admin/" id="admin" hidden>Admin</a>
+      <span style="flex:1"></span><button class="secondary" id="logout" type="button">Log out</button></div>`);
+  $("#email", view).textContent = info.user.email;
+  $("#used", view).textContent = `${formatBytes(used)} used`;
+  $("#quota", view).textContent = `of ${formatBytes(quota)}`;
+  $<HTMLElement>(".bar span", view).style.width = `${Math.min(100, (100 * used) / quota)}%`;
+  $(".bar", view).classList.toggle("full", used >= quota);
+  $("#admin", view).hidden = !info.user.admin;
+  $("#logout", view).onclick = () => void logout();
+  onSubmit(async (data) => {
+    const r = await api("POST", "/account/password/change", {
+      current_password: String(data.get("current")),
+      new_password: String(data.get("password")),
+    });
+    if (r.status === 200) {
+      $<HTMLFormElement>("form").reset();
+      message("Password changed.", "ok");
+    } else errors(r);
+  });
+}
+
+async function route(): Promise<void> {
+  const views: Record<string, () => Promise<void>> = {
+    "/login": login,
+    "/signup": signup,
+    "/verify": verify,
+    "/reset": reset,
+  };
+  const view = views[location.pathname] ?? account;
+  // whoever lands on the login page is logged out: nothing cached from an earlier session should remain
+  if (location.pathname === "/login") void clearCaches();
+  await view();
+}
+
+addEventListener("popstate", () => void route());
+void route();

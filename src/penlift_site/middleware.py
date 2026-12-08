@@ -17,8 +17,8 @@ PUBLIC = re.compile(
     r"|icon\.svg$|icon-(?:192|512|maskable)\.png$|manifest\.webmanifest$|sw\.js$"
     r"|api/account$)"
 )
-# Only these paths exist while accounts are off.
-ACCOUNTS_ONLY = re.compile(r"^/(?:(?:login|signup|verify|reset|account)$|_allauth/|admin/)")
+# These paths exist only while accounts are on.
+ACCOUNTS_ONLY = re.compile(r"^/(?:(?:login|signup|verify|reset|account|api/account/remember)$|_allauth/|admin/)")
 
 
 def accounts_on(request):

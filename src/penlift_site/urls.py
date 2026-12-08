@@ -23,6 +23,7 @@ urlpatterns = [
     path("_allauth/", include("allauth.headless.urls")),
     path("admin/", admin.site.urls),
     path("api/account", views.account),
+    path("api/account/remember", views.remember),
     path("api/notes", views.notes),
     path("api/settings", views.settings),
     path("api/upload", views.upload),

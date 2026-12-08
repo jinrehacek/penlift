@@ -132,6 +132,12 @@ def test_login_logout_and_password(accounts):
     status, body = c.json("POST", f"{API}/auth/login", {"email": email, "password": PASSWORD})
     assert status == 200, body
     assert c.json("GET", "/api/notes") == (200, [])
+    # "keep me logged in" turns the browser-session cookie into a month-long one
+    r = c.post("/api/account/remember", {"remember": True})
+    assert r.status == 200
+    assert "Max-Age=2592000" in r.headers["Set-Cookie"]
+    r = c.post("/api/account/remember", {"remember": False})
+    assert "Max-Age" not in r.headers["Set-Cookie"]
 
 
 def test_password_reset_by_code(accounts):
