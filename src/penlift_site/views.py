@@ -334,8 +334,13 @@ def page_image(request, note, page):
 @require_GET
 @with_note
 def image(request, note, name):
-    path = inkmod.image_path(note.images, name)
-    if path is None or not os.path.isfile(path):
+    base = os.path.realpath(note.images)
+    path = inkmod.image_path(base, name)
+    if path is None:
+        return not_found()
+    path = os.path.realpath(path)
+    # only files directly inside the note's image folder: no symlinks out
+    if not path.startswith(base + os.sep) or os.path.dirname(path) != base or not os.path.isfile(path):
         return not_found()
     response = FileResponse(open(path, "rb"), content_type="image/png")  # noqa: SIM115
     del response["Content-Disposition"]
