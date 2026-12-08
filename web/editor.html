@@ -1223,7 +1223,7 @@ function shotQueueAdd(pg) {
   if (!shotIdle) shotIdle = (window.requestIdleCallback || setTimeout)(shotWork);
 }
 function shotDrop(pg) {  // the ink changed or the page left the view: free the canvas
-  if (pg.shot) { pg.shot.remove(); pg.shot = null; pg.div.classList.remove("shot"); }
+  if (pg.shot) { pg.shot.remove(); pg.shot = null; pg.shotC = null; pg.div.classList.remove("shot"); }
   pg.build = null; shotQueue.delete(pg);
 }
 function shotWork(dl) {
