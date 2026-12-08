@@ -29,8 +29,8 @@ Uploaded files also go straight into poppler (`pdftocairo`, `pdftotext`) and pik
 Everything that parses or renders an uploaded file runs in a separate Python container: page images, thumbnails, `pdftotext` for snapping, `.sdocx` decoding at upload, and export.
 
 - It's an internal HTTP service, not a job queue, because the editor requests page images while the user scrolls.
-- It has no network access and doesn't run as root.
-- It reads only the requesting user's note folder and writes only to its cache.
+- In Compose it runs as a non-root user on an internal network shared with the web app.
+- Where Landlock is available, a task reads only its note folder and runtime files, and writes only to its own directory in the cache.
 - Every poppler and pikepdf call runs with time and memory limits.
 - Uploads have a size cap, and the unzipped size of an `.sdocx` is checked before it's extracted.
 
@@ -155,9 +155,9 @@ Rough order. Each item should leave single-user mode working.
    - Waitress serves the app in-process, so `penlift serve` and the Docker image start it the same way.
    - Django's CSRF check is on, and the pages send the token with every write. Before, any website could post to a LAN install, because the browser resends Basic auth on its own.
 2. **Sandboxed worker.**
-   - [ ] Move `pdftocairo`, `pdftotext`, pikepdf, `.sdocx` decoding and export behind an internal HTTP service in its own container.
-   - [ ] Give it no network access, a non-root user, the read and write limits above, and per-call time and memory limits.
-   - [ ] Enforce the upload size cap and check unzipped size before extracting.
+   - [x] Move `pdftocairo`, `pdftotext`, pikepdf, `.sdocx` decoding and export behind an internal HTTP service in its own container.
+   - [x] Run it as a non-root user without internet access, with the read and write limits above and per-call time and memory limits.
+   - [x] Enforce the upload size cap and check unzipped size before extracting.
 3. **Ownership.**
    - [ ] Add an owner to every note and an owner check to every note route.
    - [ ] Make settings per user.

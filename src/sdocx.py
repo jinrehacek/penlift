@@ -183,12 +183,20 @@ class Page:
         self.strokes = [Stroke(d, m.start() - 12, name) for m in MARK.finditer(d) if _is_record(d, m.start() - 12)]
 
 
+class ArchiveTooLarge(ValueError):
+    pass
+
+
 class Note:
-    def __init__(self, path):
+    def __init__(self, path, *, archive_limits=None):
         self.path = path
         with zipfile.ZipFile(path) as z:
             self.infos = z.infolist()
-            self.files = {i.filename: z.read(i.filename) for i in self.infos}
+            if archive_limits is not None:
+                max_bytes, max_entries = archive_limits
+                if len(self.infos) > max_entries or sum(i.file_size for i in self.infos) > max_bytes:
+                    raise ArchiveTooLarge
+            self.files = {i.filename: z.read(i) for i in self.infos}
         order = [m.group(1).decode("utf-16le") for m in UUID16.finditer(self.files["pageIdInfo.dat"])]
         self.pages = [Page(u, self.files[u + ".page"]) for u in order if u + ".page" in self.files]
         if len(self.pages) > 1 and self.pages[-1].empty and self.pages[-1].blank:

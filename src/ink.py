@@ -40,8 +40,8 @@ def stem(path):
     return os.path.splitext(path)[0]
 
 
-def extract(src, out=None):
-    note = sdocx.Note(src)
+def extract(src, out=None, *, archive_limits=None):
+    note = sdocx.Note(src, archive_limits=archive_limits)
     base = stem(out or src)
     bg = base + ".bg.pdf"
     npdf = _write_background(note, bg)

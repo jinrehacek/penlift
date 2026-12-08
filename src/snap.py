@@ -46,9 +46,14 @@ def fit_height(lines, k, x0, y0, x1, y1):
     return min(HEIGHT * h, FILL * gap) if gap else HEIGHT * h
 
 
-def text_lines(pdf):
+def text_lines(pdf, *, executable="pdftotext", output=None):
     """Per page: list of lines, each a list of word boxes (x0, y0, x1, y1) in PDF points, y down."""
-    out = subprocess.run(["pdftotext", "-bbox-layout", pdf, "-"], capture_output=True, text=True, check=True).stdout
+    cmd = [executable, "-bbox-layout", pdf, output or "-"]
+    if output is None:
+        out = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
+    else:
+        subprocess.run(cmd, check=True)
+        out = output.read_text(encoding="utf-8")
     pages = []
     for chunk in out.split("<page ")[1:]:
         width = re.match(r'width="([\d.]+)"', chunk)
@@ -232,9 +237,12 @@ def smart_snap_stroke(s, lines, k, body_h=None):
 
 
 def snap(ink, pdf, mode="lines"):
+    return snap_lines(ink, text_lines(pdf), mode)
+
+
+def snap_lines(ink, pages, mode="lines"):
     """mode "lines": straight single-line highlights only; "smart": also scribbles over formulas/blocks."""
     ink = copy.deepcopy(ink)
-    pages = text_lines(pdf)
     done = total = 0
     for pg, (pw, lines) in zip(ink["pages"], pages, strict=False):
         k = ink["page_w"] / pw
