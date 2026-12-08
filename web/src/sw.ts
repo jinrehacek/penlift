@@ -33,8 +33,9 @@ self.addEventListener("fetch", (e) => {
     e.respondWith(caches.match(e.request).then((r) => r || fetch(e.request)));
     return;
   }
-  if (e.request.mode === "navigate") {
-    // pages: network first, cached copy when offline. A redirect (to the login page) or an error isn't the page.
+  // pages and their scripts: network first, cached copy when offline
+  if (e.request.mode === "navigate" || u.pathname.startsWith("/static/")) {
+    // A redirect (to the login page) or an error isn't the page, so it isn't cached.
     e.respondWith(
       fetch(e.request)
         .then((r) => {
