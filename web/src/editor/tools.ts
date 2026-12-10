@@ -1,9 +1,10 @@
 // biome-ignore-all lint/style/useTemplate: code moved as is from editor.html
-import { $, post } from "../common";
+import { $, UNSAVED_DEFAULT, updateSettings } from "../common";
 import { penOnly, setFingerPref } from "./input";
 import { layoutPanels, placePop } from "./panels";
 import { pages, status, width } from "./state";
 import type { Fav, Layout, Page, Settings, Tool } from "./types";
+import { leave } from "./unsaved";
 
 // ---------- dockable panels: where the toolbar and favorites dock sit (see panels.ts) ----------
 export let LAYOUT: Layout = { bar: "top", dock: "right" };
@@ -67,7 +68,9 @@ export async function loadSettings() {
 function saveFavs() {
   SETTINGS.favorites = FAVS.map(({ el, ...x }) => x);
   SETTINGS.layout = LAYOUT;
-  post("/api/settings", JSON.stringify(SETTINGS)).catch(() => status("could not save favorites"));
+  void updateSettings({ favorites: SETTINGS.favorites, layout: LAYOUT }).then((ok) => {
+    if (!ok) status("could not save favorites");
+  });
 }
 function renderFavs() {
   const box = $("#favs");
@@ -119,6 +122,7 @@ export const addFav = () => {
 // itself, so the marker covers the dots. (A mask did the same, but Firefox repaints masks on the CPU
 // at every zoom step.)
 const markerHidesPaper = () => SETTINGS.markerHidesPaper !== false;
+export const unsavedPref = () => SETTINGS.unsaved ?? UNSAVED_DEFAULT;
 export function applyMarkerLook(pg: Page) {
   if (!pg.gPaper) return;
   const hide = markerHidesPaper();
@@ -137,7 +141,9 @@ export const openSettingsMenu = (e: MouseEvent) => {
     m.classList.remove("open");
     SETTINGS.markerHidesPaper = !markerHidesPaper();
     pages.forEach(applyMarkerLook);
-    post("/api/settings", JSON.stringify(SETTINGS)).catch(() => status("could not save settings"));
+    void updateSettings({ markerHidesPaper: SETTINGS.markerHidesPaper }).then((ok) => {
+      if (!ok) status("could not save settings");
+    });
     status(markerHidesPaper() ? "marker hides paper dots" : "paper dots show through the marker");
   };
   m.appendChild(b);
@@ -151,11 +157,19 @@ export const openSettingsMenu = (e: MouseEvent) => {
     status(penOnly() ? "only the pen draws; fingers scroll and zoom" : "fingers draw with the drawing tools");
   };
   m.appendChild(f);
+  m.appendChild(document.createElement("hr"));
+  const all = document.createElement("button");
+  all.innerHTML = "<span>All settings…</span><kbd>every note</kbd>";
+  all.onclick = () => {
+    m.classList.remove("open");
+    void leave("/settings");
+  };
+  m.appendChild(all);
   m.classList.add("open");
   placePop(m, r);
 };
 export function saveLayout() {
   SETTINGS.layout = LAYOUT;
   SETTINGS.favorites = FAVS.map(({ el, ...x }) => x);
-  post("/api/settings", JSON.stringify(SETTINGS)).catch(() => {});
+  void updateSettings({ layout: LAYOUT, favorites: SETTINGS.favorites });
 }

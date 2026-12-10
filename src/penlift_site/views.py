@@ -163,7 +163,8 @@ def service_worker(request):
 @require_GET
 @ensure_csrf_cookie
 def account_page(request):
-    """Login, signup, email verification, password reset and the account page: one page, routed by its path."""
+    """Login, signup, email verification, password reset, the account page and settings: one page, routed by its
+    path. Settings exist with accounts off as well."""
     return send(read_file("account.html"), "text/html; charset=utf-8")
 
 

@@ -20,6 +20,7 @@ urlpatterns = [
     path("verify", views.account_page),
     path("reset", views.account_page),
     path("account", views.account_page),
+    path("settings", views.account_page),
     path("_allauth/", include("allauth.headless.urls")),
     path("admin/", admin.site.urls),
     path("api/account", views.account),

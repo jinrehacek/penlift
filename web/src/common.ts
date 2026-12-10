@@ -47,3 +47,21 @@ export function formatBytes(n: number): string {
 export function registerServiceWorker(): void {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 }
+
+/** What the editor does with changes the user hasn't saved: save them a moment after each edit, ask on
+ * leaving the note, or neither. Kept in the user's settings, so it follows them to every device. */
+export type UnsavedPref = "autosave" | "ask" | "discard";
+export const UNSAVED_DEFAULT: UnsavedPref = "autosave";
+
+/** Changes some of the user's settings. The server stores the whole object, so read it first and keep the rest;
+ * if it can't be read, write nothing rather than replace it with the patch alone. */
+export async function updateSettings(patch: Record<string, unknown>): Promise<boolean> {
+  try {
+    const r = await fetch("/api/settings");
+    if (!r.ok) return false;
+    const current = (await r.json()) as Record<string, unknown>;
+    return (await post("/api/settings", JSON.stringify({ ...current, ...patch }))).ok;
+  } catch {
+    return false;
+  }
+}

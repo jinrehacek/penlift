@@ -1,4 +1,5 @@
 // Shapes of the editor's data: the ink JSON from the server, its page records and settings.
+import type { UnsavedPref } from "../common";
 
 /** A point in page units: [x, y, pressure] on strokes, [x, y] on lasso loops and cleaned paths. */
 export type Pt = number[];
@@ -238,6 +239,7 @@ export interface Settings {
   favorites?: Fav[];
   layout?: Layout;
   markerHidesPaper?: boolean;
+  unsaved?: UnsavedPref;
   [key: string]: unknown;
 }
 

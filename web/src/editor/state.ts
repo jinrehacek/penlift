@@ -6,6 +6,7 @@ import { $ } from "../common";
 import { CH, tocCounts } from "./chapters";
 import { redoStack, sel, undoStack } from "./edits";
 import type { Ink, Meta, Page } from "./types";
+import { scheduleAutosave } from "./unsaved";
 
 export const NS = "http://www.w3.org/2000/svg";
 export const PEN_GAIN = 0.45,
@@ -31,6 +32,8 @@ export const S = {} as { INK: Ink; META: Meta; PW: number };
 export const pages: Page[] = []; // {div, svg, gHl, gImg, gPen, gUi, h}
 export const width: Record<string, number> = { pen: 6.8, highlighter: 36 };
 export let dirty = false;
+/** Counts edits, so a save that returns after a newer edit doesn't mark that edit as saved. */
+export let edits = 0;
 export const el = <K extends keyof SVGElementTagNameMap>(
   tag: K,
   attrs: Record<string, unknown> = {},
@@ -64,6 +67,10 @@ export function refreshButtons() {
 }
 export const setDirty = (d: boolean) => {
   dirty = d;
+  if (d) {
+    edits++;
+    scheduleAutosave();
+  }
   status(d ? "unsaved changes" : "saved");
   refreshButtons();
   if (CH.length) tocCounts();

@@ -3,7 +3,7 @@ import { $, post } from "../common";
 import { imagesOf } from "./geometry";
 import { placePop } from "./panels";
 import { renderPage, renderSelection } from "./render";
-import { S, setDirty, snapMode, status } from "./state";
+import { dirty, edits, S, setDirty, snapMode, status } from "./state";
 import type { Ink, PlacedImage, Selection, SnapMode, Stroke, UndoEntry } from "./types";
 
 export let sel: Selection = { page: -1, ids: new Set() };
@@ -87,13 +87,30 @@ export function select(pi: number, ids: string[], add?: boolean) {
   for (const id of ids) sel.ids.add(id);
   renderSelection();
 }
-export async function save() {
-  const r = await post("ink", JSON.stringify(S.INK));
-  if (!r.ok) {
+// One save at a time: two requests in flight could land in either order, and the older body would win.
+let queue: Promise<boolean> = Promise.resolve(true);
+export let saving = false;
+export function save(): Promise<boolean> {
+  queue = queue.then(saveNow);
+  return queue;
+}
+async function saveNow() {
+  if (!dirty) {
+    status("saved"); // nothing new, or an earlier queued save already sent it
+    return true;
+  }
+  const at = edits;
+  saving = true;
+  try {
+    const r = await post("ink", JSON.stringify(S.INK));
+    if (!r.ok) throw new Error(String(r.status));
+  } catch {
     status("save failed");
     return false;
+  } finally {
+    saving = false;
   }
-  setDirty(false);
+  if (at === edits) setDirty(false); // else a newer edit is still unsaved
   return true;
 }
 export const openSnapMenu = (e: MouseEvent) => {

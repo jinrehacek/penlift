@@ -23,9 +23,10 @@ import { shotDrop, shotInkChanged, shotQueueAdd } from "./inkshot";
 import { drag, onDown, onMove, onUp, PALM_MS, penLast, stopFling } from "./input";
 import { bindPanels, layoutPanels } from "./panels";
 import { liveInit, RAW, renderPage } from "./render";
-import { dirty, el, pages, S, status, width } from "./state";
+import { el, pages, S, status, width } from "./state";
 import { addFav, applyMarkerLook, FAVS, loadSettings, markFav, openSettingsMenu, setTool, tool, useFav } from "./tools";
 import type { Ink, Meta, Tool } from "./types";
+import { guardLink } from "./unsaved";
 import {
   anchorAt,
   loadTextbox,
@@ -45,6 +46,7 @@ async function init() {
   S.META = r.meta;
   S.PW = S.INK.page_w;
   if (S.META.library) $("#home").hidden = false;
+  guardLink($<HTMLAnchorElement>("#home"));
   loadSettings();
   document.title = S.META.name.replace(/\.ink\.json$/, "") + " – Penlift";
   const root = $("#pages"),
@@ -225,6 +227,7 @@ addEventListener("contextmenu", (e) => {
 });
 addEventListener("keydown", (e) => {
   if ((e.target as HTMLElement).tagName === "INPUT" || (e.target as HTMLElement).tagName === "SELECT") return;
+  if ($<HTMLDialogElement>("#leavedlg").open) return; // the dialog takes the keys; Escape closes it
   const k = e.key.toLowerCase(),
     mod = e.ctrlKey || e.metaKey;
   if (mod && (k === "=" || k === "+")) {
@@ -285,12 +288,6 @@ addEventListener("keydown", (e) => {
       localStorage.setItem("dock", off ? "0" : "1");
     } catch {}
     layoutPanels();
-  }
-});
-addEventListener("beforeunload", (e) => {
-  if (dirty) {
-    e.preventDefault();
-    e.returnValue = "";
   }
 });
 registerServiceWorker();
