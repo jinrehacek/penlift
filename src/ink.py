@@ -21,11 +21,13 @@ Script helpers (all take the loaded dict):
   add(ink, page_index, pts, tool="pen", color="#001176", width=6.8, alpha=1.0)
 """
 
+import contextlib
 import io
 import json
 import math
 import os
 import re
+import tempfile
 import uuid
 
 import pikepdf
@@ -208,10 +210,17 @@ def load(path):
 
 
 def save(ink, path):
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(ink, f, separators=(",", ":"))
-    os.replace(tmp, path)
+    # A temp file of its own: two saves of one note at once must not rename each other's file away.
+    fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".tmp", dir=os.path.dirname(path) or ".")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(ink, f, separators=(",", ":"))
+        os.chmod(tmp, 0o644)  # mkstemp makes it 0600; the ink file it replaces was readable like any other
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+        raise
 
 
 def background_path(ink_path, ink):
