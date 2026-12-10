@@ -408,16 +408,20 @@ async function collect(entries: FileSystemEntry[], dirs: string[] = []): Promise
   return out;
 }
 
-/** The folder for each dropped path, made under the open folder. A folder of the same name is reused, so
- * dropping more lectures into "Lectures" adds to it. */
-async function makeFolders(items: Pending[]): Promise<Map<string, string | null>> {
-  const ids = new Map<string, string | null>([["", here]]);
+/** A folder name as the server stores it (library.folder_name): whitespace collapsed, at most 200 characters. */
+const folderName = (s: string): string =>
+  [...s.split(/\s+/).filter(Boolean).join(" ")].slice(0, 200).join("") || "Folder";
+
+/** The folder for each dropped path, made under `dest`. A folder of the same name is reused, so dropping more
+ * lectures into "Lectures" adds to it. */
+async function makeFolders(items: Pending[], dest: string | null): Promise<Map<string, string | null>> {
+  const ids = new Map<string, string | null>([["", dest]]);
   for (const { dirs } of items)
     for (let i = 1; i <= dirs.length; i++) {
       const key = dirs.slice(0, i).join("/");
       if (ids.has(key)) continue;
       const parent = ids.get(dirs.slice(0, i - 1).join("/")) ?? null;
-      const name = dirs[i - 1] ?? "Folder";
+      const name = folderName(dirs[i - 1] ?? "");
       const existing = FOLDERS.find((f) => f.parent === parent && f.name === name);
       const id = existing?.id ?? (await newFolder(name, parent));
       if (!id) throw new Error(`could not make the folder “${name}”`);
@@ -465,7 +469,9 @@ function send(f: File, folder: string | null, card: HTMLElement | null): Promise
   });
 }
 
-async function upload(all: Pending[]): Promise<void> {
+/** Uploads into `dest`, the folder that was open when the user dropped or picked the files: reading a big
+ * dropped folder takes a while, and the user may open another one meanwhile. */
+async function upload(all: Pending[], dest: string | null): Promise<void> {
   const ok = all.filter((p) => NOTE_FILE.test(p.file.name));
   const skipped = all.length - ok.length;
   if (!ok.length) {
@@ -474,14 +480,14 @@ async function upload(all: Pending[]): Promise<void> {
   }
   let ids: Map<string, string | null>;
   try {
-    ids = await makeFolders(ok);
+    ids = await makeFolders(ok, dest);
   } catch (e) {
     toast(e instanceof Error ? e.message : "upload failed", 6000);
     return;
   }
   if (ids.size > 1) await load(); // show the new folders while their notes upload
   // files for the open folder get a card each; the ones going into subfolders only count in the toast
-  const queue = ok.map((p) => ({ ...p, card: p.dirs.length ? null : placeholder(p.file) }));
+  const queue = ok.map((p) => ({ ...p, card: p.dirs.length || dest !== here ? null : placeholder(p.file) }));
   const failed: string[] = [];
   let finished = 0;
   const progress = (): void => {
@@ -521,7 +527,7 @@ $("#up").onclick = (e) => {
   ]);
 };
 fileInput.onchange = () => {
-  if (fileInput.files) void upload(loose(fileInput.files));
+  if (fileInput.files) void upload(loose(fileInput.files), here);
   fileInput.value = "";
 };
 dirInput.onchange = () => {
@@ -531,7 +537,7 @@ dirInput.onchange = () => {
     dirs: file.webkitRelativePath.split("/").slice(0, -1),
   }));
   dirInput.value = "";
-  if (items.length) void upload(items);
+  if (items.length) void upload(items, here);
 };
 $("#newfolder").onclick = async () => {
   const name = prompt("Folder name");
@@ -565,8 +571,13 @@ addEventListener("drop", (e) => {
   const entries = [...e.dataTransfer.items]
     .map((it) => (it.kind === "file" ? it.webkitGetAsEntry() : null))
     .filter((it): it is FileSystemEntry => it !== null);
-  if (entries.length) void collect(entries).then(upload, () => toast("could not read the dropped folder", 6000));
-  else void upload(loose(e.dataTransfer.files));
+  const dest = here;
+  if (entries.length)
+    void collect(entries).then(
+      (items) => upload(items, dest),
+      () => toast("could not read the dropped folder", 6000),
+    );
+  else void upload(loose(e.dataTransfer.files), dest);
 });
 registerServiceWorker();
 void loadAccount();
