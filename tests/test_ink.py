@@ -26,4 +26,14 @@ def test_concurrent_saves_of_one_note_all_land(tmp_path):
     assert errors == []
     assert json.loads((tmp_path / "note.ink.json").read_text())["i"] == 29
     assert os.listdir(tmp_path) == ["note.ink.json"]
-    assert os.stat(path).st_mode & 0o777 == 0o644
+    umask = os.umask(0)
+    os.umask(umask)
+    assert os.stat(path).st_mode & 0o777 == 0o666 & ~umask
+
+
+def test_save_keeps_the_files_permissions(tmp_path):
+    path = tmp_path / "note.ink.json"
+    path.write_text("{}")
+    path.chmod(0o600)
+    ink.save({"pages": []}, str(path))
+    assert path.stat().st_mode & 0o777 == 0o600
