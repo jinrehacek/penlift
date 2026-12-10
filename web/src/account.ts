@@ -1,7 +1,7 @@
-// Login, signup, email verification, password reset and the account page. One page, routed by its path.
+// Login, signup, email verification, password reset, the account page and settings. One page, routed by its path.
 // Everything goes through django-allauth's JSON API for browsers; codes arrive by email and are typed in here,
 // so an installed app never has to follow a link that opens in another browser.
-import { $, clearCaches, csrf, formatBytes, logout, me } from "./common";
+import { $, clearCaches, csrf, formatBytes, logout, me, UNSAVED_DEFAULT, updateSettings } from "./common";
 
 const API = "/_allauth/browser/v1";
 
@@ -255,7 +255,7 @@ async function account(): Promise<void> {
       <button class="primary">Change password</button>
       <p id="msg" class="msg"></p>
     </form>
-    <div class="actions"><a class="secondary" href="/">← Library</a><a href="/admin/" id="admin" hidden>Admin</a>
+    <div class="actions"><a class="secondary" href="/">← Library</a><a class="secondary" href="/settings">Settings</a><a href="/admin/" id="admin" hidden>Admin</a>
       <span style="flex:1"></span><button class="secondary" id="logout" type="button">Log out</button></div>`);
   $("#email", view).textContent = info.user.email;
   $("#used", view).textContent = `${formatBytes(used)} used`;
@@ -276,12 +276,54 @@ async function account(): Promise<void> {
   });
 }
 
+async function settings(): Promise<void> {
+  document.title = "Settings · Penlift";
+  const [info, r] = await Promise.all([me(), fetch("/api/settings")]);
+  if (!r.ok) {
+    show(`<h1>Settings</h1><p class="msg error">Your settings couldn't be loaded. Reload to try again.</p>`);
+    return;
+  }
+  const current = (await r.json()) as { unsaved?: string; markerHidesPaper?: boolean };
+  const view = show(`<h1>Settings</h1>
+    <p class="lead">These apply to all your notes${info.accounts ? ", on every device" : ""}.</p>
+    <form>
+      <h2>Unsaved changes in a note</h2>
+      <label class="check"><input type="radio" name="unsaved" value="autosave"> Save automatically</label>
+      <p class="small indent">A moment after each change. If you close a big note in that moment, the browser asks.</p>
+      <label class="check"><input type="radio" name="unsaved" value="ask"> Ask when I leave the note</label>
+      <p class="small indent">Penlift asks when you go back to the library. Closing the tab or reloading shows the browser's own question, because browsers allow no other.</p>
+      <label class="check"><input type="radio" name="unsaved" value="discard"> Neither save nor ask</label>
+      <p class="small indent">Changes you don't save with the Save button or Ctrl+S are lost.</p>
+      <h2>Highlighter</h2>
+      <label class="check"><input type="checkbox" name="markerHidesPaper"> Highlights cover the paper's dots and lines</label>
+      <p class="small indent">Also in exported PDFs. Off: Samsung's look, the paper shows through.</p>
+      <p id="msg" class="msg"></p>
+    </form>
+    <div class="actions"><a class="secondary" href="/">← Library</a><a class="secondary" href="/account" id="acct" hidden>Account</a></div>`);
+  $("#acct", view).hidden = !info.user;
+  const form = $<HTMLFormElement>("form", view);
+  const radio = form.querySelector<HTMLInputElement>(
+    `input[name=unsaved][value="${current.unsaved ?? UNSAVED_DEFAULT}"]`,
+  );
+  if (radio) radio.checked = true;
+  $<HTMLInputElement>("input[name=markerHidesPaper]", form).checked = current.markerHidesPaper !== false;
+  form.onsubmit = (e) => e.preventDefault();
+  form.onchange = async (e) => {
+    const input = e.target as HTMLInputElement;
+    const value = input.type === "checkbox" ? input.checked : input.value;
+    message("");
+    if (await updateSettings({ [input.name]: value })) message("Saved.", "ok");
+    else message("Couldn't save. Check your connection and try again.");
+  };
+}
+
 async function route(): Promise<void> {
   const views: Record<string, () => Promise<void>> = {
     "/login": login,
     "/signup": signup,
     "/verify": verify,
     "/reset": reset,
+    "/settings": settings,
   };
   const view = views[location.pathname] ?? account;
   // whoever lands on the login page is logged out: nothing cached from an earlier session should remain

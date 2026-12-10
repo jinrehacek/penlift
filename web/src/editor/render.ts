@@ -15,6 +15,7 @@ import {
   pages,
   refreshButtons,
   S,
+  setDirty,
   snapMode,
 } from "./state";
 import type { DrawDrag, LiveStroke, Page, PlacedImage, Pt, Stroke } from "./types";
@@ -421,6 +422,7 @@ export async function snapNew(pi: number, s: Stroke) {
   list.splice(k, 1, ...parts);
   for (const e of pages[pi].div.querySelectorAll(`[data-id="${s.id}"]`)) e.remove();
   for (const p of parts) appendStroke(pi, p);
+  setDirty(true); // the drawn stroke may be saved already; the snapped one isn't
 }
 // biome-ignore lint/suspicious/noConfusingVoidType: returns drawPen's path for pens and nothing for highlighters, as before
 export function appendStroke(pi: number, s: Stroke): SVGPathElement | void {

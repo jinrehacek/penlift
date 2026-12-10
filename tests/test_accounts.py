@@ -76,9 +76,18 @@ def test_anonymous_requests_need_a_login(accounts):
     c = accounts()
     r = c.get("/", headers={"Accept": "text/html"})
     assert (r.status, r.headers["Location"]) == (302, "/login?next=%2F")
+    r = c.get("/settings", headers={"Accept": "text/html"})
+    assert (r.status, r.headers["Location"]) == (302, "/login?next=%2Fsettings")
     r = c.get("/n/abcdefabcdef/", headers={"Accept": "text/html"})
     assert r.headers["Location"] == "/login?next=%2Fn%2Fabcdefabcdef%2F"
-    for path in ("/api/notes", "/api/settings", "/n/abcdefabcdef/ink", "/api/notes/abcdefabcdef/thumb.png", "/account"):
+    for path in (
+        "/api/notes",
+        "/api/settings",
+        "/n/abcdefabcdef/ink",
+        "/api/notes/abcdefabcdef/thumb.png",
+        "/account",
+        "/settings",
+    ):
         r = c.get(path)
         assert r.status == 401, path
     for path in ("/api/upload", "/n/abcdefabcdef/ink", "/api/settings", "/n/abcdefabcdef/export"):
@@ -248,6 +257,8 @@ def test_accounts_off_hides_account_routes(start_both, tmp_path):
     assert c.json("GET", "/api/account") == (200, {"accounts": False})
     for path in ("/login", "/signup", "/account", "/admin/", f"{API}/auth/session"):
         assert c.get(path).status == 404, path
+    r = c.get("/settings")  # settings belong to the implicit user then
+    assert (r.status, r.headers["Content-Type"]) == (200, "text/html; charset=utf-8")
 
 
 @pytest.fixture
