@@ -2,7 +2,7 @@
 // Standard: tools on their initials (V L P H E), W F T fit width, page and text.
 // Home row: every key within reach of resting hands, one key per action, Shift for the bigger or reverse
 // version of the same key. The left hand edits: favorite pens on the number row, the tools on Q W E R T in
-// toolbar order, Z undo (Shift+Z redo), X delete, C chapters, D the dock. The right hand moves and looks:
+// toolbar order, Z undo (Shift+Z redo), X delete, C chapters, D the dock (Shift+D focus mode hides the toolbar too). The right hand moves and looks:
 // h j k l like the arrow keys (Shift+H/L first and last page), - and = zoom out
 // and in, M steps through fit width, page and text, [ and ] go to the previous and next chapter.
 import { SETTINGS } from "./tools";
@@ -89,6 +89,7 @@ export function keySheet(): Sheet {
             ] as [string, string][])),
         ["Chapters list", "C"],
         ["Favorite pens dock", "D"],
+        ["Focus: hide toolbar and dock", "Shift+D"],
         ["This list", "?"],
       ],
     ],

@@ -51,14 +51,16 @@ export function layoutPanels() {
   bar.classList.toggle("vert", isSide(LAYOUT.bar));
   dock.classList.toggle("horiz", !isSide(LAYOUT.dock));
   const thick = (el: HTMLElement, e: Edge) => (isSide(e) ? el.offsetWidth : el.offsetHeight);
-  const showDock = !document.body.classList.contains("nodock");
+  const focus = document.body.classList.contains("focus");
+  const showBar = !focus;
+  const showDock = !focus && !document.body.classList.contains("nodock");
   const stacked = LAYOUT.dock === LAYOUT.bar;
   place(bar, LAYOUT.bar, 0);
   place(dock, LAYOUT.dock, stacked ? thick(bar, LAYOUT.bar) + 8 : 0);
   // keep pages, chapters sidebar and toast clear of the panels
   OCC = { top: 0, bottom: 0, left: 0, right: 0 };
   const occ = OCC;
-  occ[LAYOUT.bar] += thick(bar, LAYOUT.bar) + 10;
+  if (showBar) occ[LAYOUT.bar] += thick(bar, LAYOUT.bar) + 10;
   if (showDock) occ[LAYOUT.dock] += thick(dock, LAYOUT.dock) + (stacked ? 8 : 10);
   const root = $("#pages");
   const tocBeside = clearSides() && document.body.classList.contains("toc-open") && innerWidth >= TOC_BESIDE_MIN;
@@ -79,7 +81,7 @@ export function layoutPanels() {
   let top = 10,
     bottom = 10;
   for (const [el, e, on] of [
-    [bar, LAYOUT.bar, true],
+    [bar, LAYOUT.bar, showBar],
     [dock, LAYOUT.dock, showDock],
   ] as [HTMLElement, Edge, boolean][]) {
     if (!on || isSide(e)) continue;
@@ -91,9 +93,60 @@ export function layoutPanels() {
   toc.style.left = tocL + "px";
   toc.style.top = top + "px";
   toc.style.bottom = bottom + "px";
+  placeZone($("#peek-bar"), LAYOUT.bar);
+  placeZone($("#peek-dock"), LAYOUT.dock);
   $("#status").style.bottom = 14 + occ.bottom + "px";
   $("#status").style.right = 14 + occ.right + "px";
   if (zoomMode && pages.length) zoomTo(zoomMode); // fit modes follow the free space
+}
+// ---------- focus mode: toolbar and dock hide, and come back while the pointer is at their edge ----------
+const ZONE = 14; // px of the edge that brings the panels back
+/** A strip along the edge, the whole length of the window. */
+function placeZone(z: HTMLElement, edge: Edge) {
+  Object.assign(z.style, { left: "0", top: "0", right: "", bottom: "", width: "100vw", height: "100vh" });
+  if (isSide(edge)) z.style.width = ZONE + "px";
+  else z.style.height = ZONE + "px";
+  if (edge === "right") Object.assign(z.style, { left: "", right: "0" });
+  if (edge === "bottom") Object.assign(z.style, { top: "", bottom: "0" });
+}
+const isFocus = () => document.body.classList.contains("focus");
+export function setFocus(on: boolean) {
+  document.body.classList.toggle("focus", on);
+  document.body.classList.remove("peek");
+  try {
+    localStorage.setItem("focus", on ? "1" : "0");
+  } catch {}
+  layoutPanels();
+}
+export const toggleFocus = () => setFocus(!isFocus());
+let unpeek = 0;
+function hidePanels() {
+  clearTimeout(unpeek);
+  // a menu or the color picker opened from the toolbar keeps it out while in use
+  if ($("#zmenu").classList.contains("open") || $("#cpop").classList.contains("open")) {
+    unpeek = setTimeout(hidePanels, 400);
+    return;
+  }
+  document.body.classList.remove("peek");
+}
+function bindFocus() {
+  const peek = () => {
+    clearTimeout(unpeek);
+    if (isFocus()) document.body.classList.add("peek");
+  };
+  for (const z of document.querySelectorAll<HTMLElement>(".peekzone")) z.onpointerenter = peek;
+  for (const el of [$("#bar"), $("#dock"), $("#zmenu"), $("#cpop")]) {
+    el.addEventListener("pointerenter", () => clearTimeout(unpeek));
+    // a mouse or a hovering pen that leaves hides them again; a finger lifts off, so touch waits for a tap elsewhere
+    el.addEventListener("pointerleave", (e) => {
+      if (e.pointerType !== "touch" && isFocus()) unpeek = setTimeout(hidePanels, 500);
+    });
+  }
+  addEventListener("pointerdown", (e) => {
+    if (!document.body.classList.contains("peek")) return;
+    if ((e.target as Element).closest("#bar, #dock, #zmenu, #cpop, .peekzone")) return;
+    hidePanels();
+  });
 }
 function nearestEdge(x: number, y: number) {
   const d: Record<Edge, number> = { top: y, bottom: innerHeight - y, left: x, right: innerWidth - x };
@@ -154,5 +207,6 @@ export function bindPanels() {
     layoutPanels();
     saveLayout();
   };
+  bindFocus();
   addEventListener("resize", () => layoutPanels());
 }
