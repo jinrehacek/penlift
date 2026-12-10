@@ -295,7 +295,9 @@ const glideStop = () => {
   if (glide) glide.held = false;
 };
 addEventListener("keyup", (e) => {
-  if (e.key === "j" || e.key === "k" || e.key === "J" || e.key === "K") glideStop();
+  // only the key that drives the glide stops it: releasing j while k is already held keeps k going
+  const dir = { j: 1, k: -1 }[e.key.toLowerCase()];
+  if (dir && glide?.dir === dir) glideStop();
 });
 addEventListener("blur", glideStop);
 addEventListener("keydown", (e) => {
