@@ -130,13 +130,30 @@ function hidePanels() {
   document.body.classList.remove("peek");
 }
 function bindFocus() {
-  const peek = () => {
+  // set when the panels hid with the pointer still at the edge: they wait for it to leave the strip first
+  let resting = false;
+  const peek = (e: PointerEvent) => {
     clearTimeout(unpeek);
-    if (isFocus()) document.body.classList.add("peek");
+    if (!isFocus() || resting) return;
+    document.body.classList.add("peek");
+    // the strip spans the whole edge: unless the pointer goes on to a panel, they hide again
+    if (e.pointerType !== "touch")
+      unpeek = setTimeout(() => {
+        resting = true;
+        hidePanels();
+      }, 1000);
   };
-  for (const z of document.querySelectorAll<HTMLElement>(".peekzone")) z.onpointerenter = peek;
+  for (const z of document.querySelectorAll<HTMLElement>(".peekzone")) {
+    z.onpointerenter = peek;
+    z.onpointerleave = () => {
+      resting = false;
+    };
+  }
   for (const el of [$("#bar"), $("#dock"), $("#zmenu"), $("#cpop")]) {
-    el.addEventListener("pointerenter", () => clearTimeout(unpeek));
+    el.addEventListener("pointerenter", () => {
+      clearTimeout(unpeek);
+      resting = false;
+    });
     // a mouse or a hovering pen that leaves hides them again; a finger lifts off, so touch waits for a tap elsewhere
     el.addEventListener("pointerleave", (e) => {
       if (e.pointerType !== "touch" && isFocus()) unpeek = setTimeout(hidePanels, 500);
