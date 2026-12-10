@@ -50,6 +50,7 @@ ID = re.compile(r"[A-Za-z0-9_-]{12}")
 NAME_MAX = 200
 COMPOSE_PARTS = 100  # notes in one join
 COMPOSE_PAGES = 10_000  # pages in one composed note
+COMPOSE_INK_BYTES = 64 * 1024**2  # ink in one composed note: it is built in the web process, so it has a cap
 COMPOSED = "note.bg.pdf"  # the `source` of a note made from other notes: it has no upload of its own
 
 STORED = ("note.ink.json", "note.ink.json.orig")  # plus the uploaded source.*: what counts against a quota
@@ -401,7 +402,7 @@ class Library:
             plan, copied, pages_out, seen = [], {}, [], set()
             images_out = os.path.join(d, "note.images")
             os.makedirs(images_out)
-            first = {}
+            first, modes, ink_bytes = {}, set(), 0
             for note, pages in segments:
                 if note.id not in copied:  # the worker reads only the new note's folder, so the parts go there
                     copied[note.id] = "parts/%d.pdf" % len(copied)
@@ -409,15 +410,28 @@ class Library:
                 plan.append({"pdf": copied[note.id], "pages": pages, "title": note.name})
                 ink = inkmod.load(note.path)
                 first = first or ink
+                modes.add(ink.get("snap") or False)
                 if ink.get("page_w") != inkmod.PAGE_W:
                     raise ValueError("notes of another page width")
+                sizes = {}
                 for p in pages:
+                    # sized before copying: a page repeated thousands of times must not fill the memory first
+                    if p not in sizes:
+                        sizes[p] = len(json.dumps(ink["pages"][p])) if p < len(ink["pages"]) else 0
+                    ink_bytes += sizes[p]
+                    if ink_bytes > COMPOSE_INK_BYTES:
+                        raise ValueError("the new note would be too large")
                     page = copy.deepcopy(ink["pages"][p]) if p < len(ink["pages"]) else None
                     if not isinstance(page, dict) or not isinstance(page.get("strokes"), list):
                         page = {"strokes": []}
                     pages_out.append(_fresh_ids(page, seen, note.images, images_out))
             ink = {k: v for k, v in first.items() if k not in ("background", "pages")}
             ink.update(background="note.bg.pdf", pages=pages_out)
+            if len(modes) > 1:
+                # Notes with different text snap settings: the editor can only undo a snap it knows is on, so
+                # every highlight goes back to how it was drawn, and snap starts off. Turning it on snaps them all.
+                snapmod.unsnap(ink)
+                ink.pop("snap", None)
             inkmod.save(ink, os.path.join(d, "note.ink.json"))
             with open(os.path.join(d, "compose.json"), "w") as f:
                 json.dump({"segments": plan}, f)

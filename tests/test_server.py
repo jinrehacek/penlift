@@ -863,3 +863,45 @@ def test_composed_bookmarks_follow_the_new_page_order(lib, tmp_path):
     assert chapters([3, 0, 1, 2]) == [("C", 0, 1), ("A", 1, 2), ("B", 2, 4), ("B / B1", 3, 4)]
     # B1 before its parent: it can't nest under a bookmark that comes after it
     assert chapters([2, 1]) == [("B1", 0, 1), ("B", 1, 2)]
+
+
+def test_repeated_pages_keep_their_bookmarks(lib, note):
+    body = lib.json("POST", "/api/compose", {"parts": [{"note": note, "pages": [0, 1, 0, 1]}]})[1]
+    chapters = lib.json("GET", f"/n/{body['id']}/chapters")[1]
+    assert [(c["title"], c["page"], c["end"]) for c in chapters] == [
+        ("Chapter 1", 0, 1),
+        ("Chapter 2", 1, 2),
+        ("Chapter 1", 2, 3),
+        ("Chapter 2", 3, 4),
+    ]
+
+
+def test_joining_notes_with_different_snap_settings_restores_the_highlights(lib, note, tmp_path):
+    other = upload_pdf(lib, tmp_path, "Other", 1)
+    ink = lib.json("GET", f"/n/{note}/ink")[1]["ink"]
+    drawn = {"width": 30, "pts": [[10, 10, 0.5], [200, 14, 0.5]]}
+    band = {"id": "h", "tool": "highlighter", "color": "#ffff00", "alpha": 0.5, "width": 20}
+    ink["pages"][0]["strokes"] = [{**band, "pts": [[10, 12, 0.5], [200, 12, 0.5]], "snapped_from": drawn}]
+    ink["snap"] = "lines"
+    assert lib.json("POST", f"/n/{note}/ink", ink) == (200, {"saved": True})
+
+    alone = lib.json("POST", "/api/compose", {"parts": [{"note": note}]})[1]["id"]
+    kept = lib.json("GET", f"/n/{alone}/ink")[1]["ink"]
+    assert kept["snap"] == "lines" and "snapped_from" in kept["pages"][0]["strokes"][0]
+
+    mixed = lib.json("POST", "/api/compose", {"parts": [{"note": note}, {"note": other}]})[1]["id"]
+    joined = lib.json("GET", f"/n/{mixed}/ink")[1]["ink"]
+    assert "snap" not in joined
+    assert joined["pages"][0]["strokes"] == [{**band, **drawn}]
+
+
+def test_compose_caps_the_ink_it_builds(lib, note, monkeypatch):
+    import library
+
+    ink = lib.json("GET", f"/n/{note}/ink")[1]["ink"]
+    stroke = {"id": "s", "tool": "pen", "color": "#000000", "alpha": 1, "width": 4, "pts": [[1, 1, 0.5]] * 500}
+    ink["pages"][0]["strokes"] = [stroke]
+    assert lib.json("POST", f"/n/{note}/ink", ink) == (200, {"saved": True})
+    monkeypatch.setattr(library, "COMPOSE_INK_BYTES", 50_000)
+    assert lib.json("POST", "/api/compose", {"parts": [{"note": note, "pages": [0] * 3}]})[0] == 200
+    assert lib.json("POST", "/api/compose", {"parts": [{"note": note, "pages": [0] * 20}]})[0] == 400
