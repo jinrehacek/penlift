@@ -256,6 +256,50 @@ $("#keysclose").onclick = () => $<HTMLDialogElement>("#keysdlg").close();
 $("#keysdlg").addEventListener("click", (e) => {
   if (e.target === e.currentTarget) (e.currentTarget as HTMLDialogElement).close(); // a click on the backdrop
 });
+// j and k scroll at a steady speed for as long as the key is held, the way the browser scrolls for the arrow
+// keys. A page can't press a real arrow key, and the browser's own smooth scrollBy restarts its ease-in on
+// every auto-repeat, which stuttered between 3 and 21 px a frame; this keeps an even 18.
+const GLIDE_SPEED = 1100; // px per second, reached after GLIDE_RAMP ms; a tap moves gently, a hold speeds up
+const GLIDE_RAMP = 250;
+const GLIDE_EASE = 120; // ms to slow to a stop once the key is up
+const GLIDE_TAP = 12; // px a tap covers before it starts to slow, about 40 in all like an arrow tap
+let glide: { dir: number; start: number; last: number; moved: number; held: boolean; ease: number } | null = null;
+function glideStart(dir: number) {
+  if (glide && glide.dir === dir) {
+    glide.held = true;
+    glide.ease = 0;
+    return;
+  }
+  const first = !glide;
+  const now = performance.now();
+  glide = { dir, start: now, last: now, moved: 0, held: true, ease: 0 };
+  if (first) requestAnimationFrame(glideStep);
+}
+function glideStep(now: number) {
+  const g = glide;
+  if (!g) return;
+  if (!g.held && !g.ease && g.moved >= GLIDE_TAP) g.ease = now;
+  const slow = g.ease ? 1 - (now - g.ease) / GLIDE_EASE : 1;
+  if (slow <= 0) {
+    glide = null;
+    return;
+  }
+  const speed = GLIDE_SPEED * Math.min(1, 0.3 + (0.7 * (now - g.start)) / GLIDE_RAMP) * slow;
+  const dy = (Math.max(0, Math.min(50, now - g.last)) / 1000) * speed;
+  g.last = now;
+  scrollBy(0, g.dir * dy);
+  g.moved += dy;
+  requestAnimationFrame(glideStep);
+}
+const glideStop = () => {
+  if (glide) glide.held = false;
+};
+addEventListener("keyup", (e) => {
+  // only the key that drives the glide stops it: releasing j while k is already held keeps k going
+  const dir = { j: 1, k: -1 }[e.key.toLowerCase()];
+  if (dir && glide?.dir === dir) glideStop();
+});
+addEventListener("blur", glideStop);
 addEventListener("keydown", (e) => {
   if ((e.target as HTMLElement).tagName === "INPUT" || (e.target as HTMLElement).tagName === "SELECT") return;
   if (document.querySelector("dialog[open]")) return; // an open dialog takes the keys; Escape closes it
@@ -266,14 +310,12 @@ addEventListener("keydown", (e) => {
   const homeMove = home && !mod && k in HOME_ARROWS;
   if (homeMove) k = HOME_ARROWS[k];
   if (e.key === "?") showKeys();
-  else if (homeMove && e.shiftKey && !sel.ids.size) {
-    // Shift+H and Shift+L: first and last page; Shift+J and Shift+K: half a screen
+  else if (homeMove && e.shiftKey && !sel.ids.size && (k === "arrowleft" || k === "arrowright")) {
+    // Shift+H and Shift+L: first and last page
     e.preventDefault();
-    if (k === "arrowleft" || k === "arrowright") goToPage(k === "arrowleft" ? 0 : pages.length - 1);
-    else scrollBy(0, (k === "arrowdown" ? 1 : -1) * (innerHeight / 2));
+    goToPage(k === "arrowleft" ? 0 : pages.length - 1);
   } else if (home && !mod && k === "z") e.shiftKey ? swap(redoStack, undoStack) : swap(undoStack, redoStack);
   else if (home && !mod && k === "x") deleteSelection();
-  else if (home && !mod && (k === "i" || k === "o")) zoomStep(k === "i" ? 1 : -1);
   else if (home && !mod && k === "m") zoomTo(nextFit());
   else if (!mod && (e.key === "[" || e.key === "]")) goChapter(e.key === "]" ? 1 : -1);
   else if (mod && (k === "=" || k === "+")) {
@@ -323,9 +365,9 @@ addEventListener("keydown", (e) => {
     e.preventDefault();
     goPage(k === "arrowleft" || k === "pageup" ? -1 : 1);
   } else if (homeMove) {
-    // j and k: scroll like the arrow keys, which the browser does by itself
+    // j and k: glide like the browser's own arrow keys; the key's auto-repeat adds nothing
     e.preventDefault();
-    scrollBy(0, k === "arrowdown" ? 80 : -80);
+    if (!e.repeat) glideStart(k === "arrowdown" ? 1 : -1);
   } else if (!mod && toolForKey(k)) setTool(toolForKey(k)!);
   else if (!mod && k === "c") toggleToc();
   else if (!mod && k === "d") {
