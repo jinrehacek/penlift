@@ -22,7 +22,7 @@ import { imagesOf } from "./geometry";
 import { shotDrop, shotInkChanged, shotQueueAdd } from "./inkshot";
 import { drag, onDown, onMove, onUp, PALM_MS, penLast, stopFling } from "./input";
 import { HOME_ARROWS, keyScheme, keySheet, toolForKey } from "./keys";
-import { bindPanels, layoutPanels } from "./panels";
+import { bindPanels, layoutPanels, toggleFocus } from "./panels";
 import { liveInit, RAW, renderPage } from "./render";
 import { el, pages, S, status, width } from "./state";
 import { addFav, applyMarkerLook, FAVS, loadSettings, markFav, openSettingsMenu, setTool, tool, useFav } from "./tools";
@@ -123,12 +123,17 @@ async function init() {
   jump.onfocus = () => jump.select();
   try {
     if (localStorage.getItem("dock") === "0") document.body.classList.add("nodock");
+    if (localStorage.getItem("focus") === "1") document.body.classList.add("focus");
   } catch {}
   liveInit();
   buildSwatches();
   setTool("select");
   setZoom(zoom);
-  status("loaded · press ? for keyboard shortcuts");
+  status(
+    document.body.classList.contains("focus")
+      ? "focus mode · point at the edge for the toolbar, Shift+D brings it back"
+      : "loaded · press ? for keyboard shortcuts",
+  );
   loadTextbox();
   initToc().then(() => {
     $("#tocbtn").classList.toggle("on", document.body.classList.contains("toc-open"));
@@ -370,7 +375,14 @@ addEventListener("keydown", (e) => {
     if (!e.repeat) glideStart(k === "arrowdown" ? 1 : -1);
   } else if (!mod && toolForKey(k)) setTool(toolForKey(k)!);
   else if (!mod && k === "c") toggleToc();
-  else if (!mod && k === "d") {
+  else if (!mod && k === "d" && e.shiftKey) {
+    toggleFocus();
+    status(
+      document.body.classList.contains("focus")
+        ? "focus mode · Shift+D or the edge brings the toolbar back"
+        : "toolbar back",
+    );
+  } else if (!mod && k === "d") {
     const off = document.body.classList.toggle("nodock");
     try {
       localStorage.setItem("dock", off ? "0" : "1");

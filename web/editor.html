@@ -29,6 +29,10 @@ html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--fg
 /* panels have no position until settings load; keep them out of sight until then */
 #bar, #dock { transition: opacity .15s; }
 body:not(.laid) #bar, body:not(.laid) #dock { opacity: 0; visibility: hidden; transition: none; }
+/* focus mode: the panels step aside until the pointer comes to their edge (see panels.ts) */
+body.focus:not(.peek) #bar, body.focus:not(.peek) #dock { opacity: 0; visibility: hidden; transition: opacity .15s, visibility 0s .15s; }
+.peekzone { position: fixed; z-index: 10; display: none; }
+body.focus:not(.peek) .peekzone { display: block; }
 .sep { width: 1px; align-self: stretch; margin: 4px 4px; background: var(--line); flex: none; }
 [hidden] { display: none !important; }
 .ib { flex: none; display: grid; place-items: center; width: 30px; height: 32px; padding: 0; border: 0;
@@ -248,7 +252,8 @@ body.erasing svg { cursor: cell; }
 <div id="zmenu"></div>
 <div class="band" id="band-top"></div><div class="band" id="band-bottom"></div>
 <div id="edgehint"></div>
-<div id="dock" title="Favorite pens (D hides) · keys 1-8 · right-click removes">
+<div class="peekzone" id="peek-bar"></div><div class="peekzone" id="peek-dock"></div>
+<div id="dock" title="Favorite pens (D hides, Shift+D hides the toolbar too) · keys 1-8 · right-click removes">
   <div class="grip" title="Drag to any edge"><svg viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/></svg></div>
   <div id="favs"></div>
   <button class="ib" id="dockpin" title="Attach to the toolbar / detach"><svg viewBox="0 0 24 24"><path d="M4 8h16"/><path d="M4 16h16"/><path d="M9 4l-3 4 3 4"/><path d="M15 12l3 4-3 4"/></svg></button>

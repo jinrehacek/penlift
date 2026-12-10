@@ -2,7 +2,7 @@
 import { $, UNSAVED_DEFAULT, updateSettings } from "../common";
 import { penOnly, setFingerPref } from "./input";
 import { labelToolKeys } from "./keys";
-import { layoutPanels, placePop } from "./panels";
+import { layoutPanels, placePop, toggleFocus } from "./panels";
 import { pages, status, width } from "./state";
 import type { Fav, Layout, Page, Settings, Tool } from "./types";
 import { leave } from "./unsaved";
@@ -163,6 +163,15 @@ export const openSettingsMenu = (e: MouseEvent) => {
     status(penOnly() ? "only the pen draws; fingers scroll and zoom" : "fingers draw with the drawing tools");
   };
   m.appendChild(f);
+  const fm = document.createElement("button");
+  fm.innerHTML = "<span>Focus mode</span><kbd>Shift+D</kbd>";
+  fm.title = "Hides the toolbar and the favorites dock; point at or tap their edge to bring them back";
+  fm.onclick = () => {
+    m.classList.remove("open");
+    toggleFocus();
+    status("focus mode · Shift+D or the edge brings the toolbar back");
+  };
+  m.appendChild(fm);
   m.appendChild(document.createElement("hr"));
   const keys = document.createElement("button");
   keys.innerHTML = "<span>Keyboard shortcuts</span><kbd>?</kbd>";
