@@ -21,6 +21,7 @@ import {
 import { imagesOf } from "./geometry";
 import { shotDrop, shotInkChanged, shotQueueAdd } from "./inkshot";
 import { drag, onDown, onMove, onUp, PALM_MS, penLast, stopFling } from "./input";
+import { isFitKey, keyScheme, toolForKey, VI_ARROWS } from "./keys";
 import { bindPanels, layoutPanels } from "./panels";
 import { liveInit, RAW, renderPage } from "./render";
 import { el, pages, S, status, width } from "./state";
@@ -228,8 +229,11 @@ addEventListener("contextmenu", (e) => {
 addEventListener("keydown", (e) => {
   if ((e.target as HTMLElement).tagName === "INPUT" || (e.target as HTMLElement).tagName === "SELECT") return;
   if ($<HTMLDialogElement>("#leavedlg").open) return; // the dialog takes the keys; Escape closes it
-  const k = e.key.toLowerCase(),
-    mod = e.ctrlKey || e.metaKey;
+  let k = e.key.toLowerCase();
+  const mod = e.ctrlKey || e.metaKey;
+  // vi layout: h j k l are the arrow keys, for nudging a selection and for paging and scrolling
+  const viMove = keyScheme() === "vi" && !mod && !e.altKey && k in VI_ARROWS;
+  if (viMove) k = VI_ARROWS[k];
   if (mod && (k === "=" || k === "+")) {
     e.preventDefault();
     zoomStep(1);
@@ -241,9 +245,9 @@ addEventListener("keydown", (e) => {
     zoomTo("width");
   } else if (!mod && (k === "+" || k === "=")) zoomStep(1);
   else if (!mod && k === "-") zoomStep(-1);
-  else if (!mod && k === "w") zoomTo("width");
+  else if (!mod && k === "w" && isFitKey(e.shiftKey)) zoomTo("width");
   else if (!mod && k === "f") zoomTo("page");
-  else if (!mod && k === "t") zoomTo("text");
+  else if (!mod && k === "t" && isFitKey(e.shiftKey)) zoomTo("text");
   else if (!mod && /^[1-8]$/.test(k) && FAVS[+k - 1]) useFav(FAVS[+k - 1]);
   else if (mod && k === "z") {
     e.preventDefault();
@@ -276,11 +280,11 @@ addEventListener("keydown", (e) => {
     // otherwise: page turn
     e.preventDefault();
     goPage(k === "arrowleft" || k === "pageup" ? -1 : 1);
-  } else if (!mod && k === "v") setTool("select");
-  else if (!mod && k === "l") setTool("lasso");
-  else if (!mod && k === "p") setTool("pen");
-  else if (!mod && k === "h") setTool("highlighter");
-  else if (!mod && k === "e") setTool("eraser");
+  } else if (viMove) {
+    // j and k: scroll like the arrow keys, which the browser does by itself
+    e.preventDefault();
+    scrollBy(0, k === "arrowdown" ? 80 : -80);
+  } else if (!mod && toolForKey(k)) setTool(toolForKey(k)!);
   else if (!mod && k === "c") toggleToc();
   else if (!mod && k === "d") {
     const off = document.body.classList.toggle("nodock");

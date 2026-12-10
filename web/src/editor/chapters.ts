@@ -4,7 +4,7 @@
 import { $, post } from "../common";
 import { save } from "./edits";
 import { bbox } from "./geometry";
-import { OCC } from "./panels";
+import { layoutPanels, OCC } from "./panels";
 import { dirty, pages, S, status } from "./state";
 import type { Chapter } from "./types";
 import { anchorAt } from "./zoom";
@@ -46,6 +46,7 @@ export async function initToc() {
   try {
     if (localStorage.getItem("toc") === "1") document.body.classList.add("toc-open");
   } catch {}
+  layoutPanels();
 }
 export function tocCounts() {
   // a stroke belongs to the chapter whose heading is the last one above the stroke's top edge
@@ -79,7 +80,7 @@ export function goPage(dir: number) {
 }
 function goTo(c: Chapter) {
   const r = pages[c.page].div.getBoundingClientRect();
-  scrollBy(0, r.top + (c.y || 0) * r.height - 76);
+  scrollBy(0, r.top + (c.y || 0) * r.height - OCC.top - 16);
 }
 export function tocCurrent() {
   if (!CH.length) return;
@@ -97,6 +98,7 @@ export function toggleToc() {
   try {
     localStorage.setItem("toc", on ? "1" : "0");
   } catch {}
+  layoutPanels(); // the list may sit beside the page, which then moves over
   tocCurrent();
 }
 export async function exportPdf(chapter: Chapter | null) {

@@ -283,7 +283,13 @@ async function settings(): Promise<void> {
     show(`<h1>Settings</h1><p class="msg error">Your settings couldn't be loaded. Reload to try again.</p>`);
     return;
   }
-  const current = (await r.json()) as { unsaved?: string; markerHidesPaper?: boolean };
+  const current = (await r.json()) as {
+    unsaved?: string;
+    markerHidesPaper?: boolean;
+    keys?: string;
+    clearSides?: boolean;
+    clearEnds?: boolean;
+  };
   const view = show(`<h1>Settings</h1>
     <p class="lead">These apply to all your notes${info.accounts ? ", on every device" : ""}.</p>
     <form>
@@ -297,6 +303,16 @@ async function settings(): Promise<void> {
       <h2>Highlighter</h2>
       <label class="check"><input type="checkbox" name="markerHidesPaper"> Highlights cover the paper's dots and lines</label>
       <p class="small indent">Also in exported PDFs. Off: Samsung's look, the paper shows through.</p>
+      <h2>Page and panels</h2>
+      <label class="check"><input type="checkbox" name="clearSides"> Keep the page clear of side panels</label>
+      <p class="small indent">Fit width and fit text fill the space between panels on the left and right. The chapters list pushes the page aside on windows at least 1000 px wide.</p>
+      <label class="check"><input type="checkbox" name="clearEnds"> Keep the page clear of top and bottom panels</label>
+      <p class="small indent">The page scrolls under a solid strip instead of showing through around the toolbar.</p>
+      <h2>Keyboard</h2>
+      <label class="check"><input type="radio" name="keys" value="standard"> Standard</label>
+      <p class="small indent">Tools on their initials: V select, L lasso, P pen, H highlighter, E eraser. W and T fit width and text.</p>
+      <label class="check"><input type="radio" name="keys" value="vi"> Vi</label>
+      <p class="small indent">H J K L work as the arrow keys. Tools on Q W E R T: select, lasso, pen, highlighter, eraser. Shift+W and Shift+T fit width and text.</p>
       <p id="msg" class="msg"></p>
     </form>
     <div class="actions"><a class="secondary" href="/">← Library</a><a class="secondary" href="/account" id="acct" hidden>Account</a></div>`);
@@ -306,7 +322,9 @@ async function settings(): Promise<void> {
     `input[name=unsaved][value="${current.unsaved ?? UNSAVED_DEFAULT}"]`,
   );
   if (radio) radio.checked = true;
-  $<HTMLInputElement>("input[name=markerHidesPaper]", form).checked = current.markerHidesPaper !== false;
+  for (const name of ["markerHidesPaper", "clearSides", "clearEnds"] as const)
+    $<HTMLInputElement>(`input[name=${name}]`, form).checked = current[name] !== false;
+  $<HTMLInputElement>(`input[name=keys][value="${current.keys === "vi" ? "vi" : "standard"}"]`, form).checked = true;
   form.onsubmit = (e) => e.preventDefault();
   form.onchange = async (e) => {
     const input = e.target as HTMLInputElement;

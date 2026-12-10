@@ -240,6 +240,9 @@ export interface Settings {
   layout?: Layout;
   markerHidesPaper?: boolean;
   unsaved?: UnsavedPref;
+  keys?: "standard" | "vi";
+  clearSides?: boolean; // the page keeps clear of side panels and the chapters list (default on)
+  clearEnds?: boolean; // the page keeps clear of top and bottom panels (default on)
   [key: string]: unknown;
 }
 
