@@ -806,6 +806,14 @@ def test_join_notes_keeps_ink_images_and_bookmarks(lib, note, tmp_path):
         ("Lecture", 3),
         ("Lecture / Chapter 2", 3),
     ]
+    # the copied image counts against the quota with the background and the ink
+    import library
+
+    d = tmp_path / "data" / "notes" / nid
+    files = [d / "note.bg.pdf", d / "note.ink.json", d / "note.images" / name]
+    assert library.Library(str(tmp_path / "data")).note_bytes(nid, listed[nid]["source"]) == sum(
+        f.stat().st_size for f in files
+    )
     # the originals are untouched
     assert lib.json("GET", f"/n/{note}/ink")[1]["ink"] == ink
     assert len(lib.json("GET", f"/n/{other}/ink")[1]["meta"]["sizes"]) == 3
@@ -830,3 +838,28 @@ def test_compose_refuses_bad_parts_and_other_users_notes(start, tmp_path, lib, n
     assert lib.json("POST", "/api/compose", {"parts": [{"note": note}], "folder": theirs})[0] == 404
     assert [n["id"] for n in lib.json("GET", "/api/notes")[1]] == [note]
     assert sorted(os.listdir(tmp_path / "data" / "notes")) == [note]
+
+
+def test_composed_bookmarks_follow_the_new_page_order(lib, tmp_path):
+    # A on page 1; B on page 2 with B1 on page 3 under it; C on page 4
+    pdf = tmp_path / "Book.pdf"
+    make_pdf(str(pdf), pages=4)
+    with pikepdf.open(pdf, allow_overwriting_input=True) as doc:
+        with doc.open_outline() as ol:
+            b = pikepdf.OutlineItem("B", 1)
+            b.children.append(pikepdf.OutlineItem("B1", 2))
+            ol.root[:] = [pikepdf.OutlineItem("A", 0), b, pikepdf.OutlineItem("C", 3)]
+        doc.save(pdf)
+    r = lib.post("/api/upload", pdf.read_bytes(), headers={"X-Filename": "Book.pdf"})
+    book = json.loads(r.data)["id"]
+
+    def chapters(pages):
+        body = lib.json("POST", "/api/compose", {"parts": [{"note": book, "pages": pages}]})[1]
+        return [(c["path"], c["page"], c["end"]) for c in lib.json("GET", f"/n/{body['id']}/chapters")[1]]
+
+    # B's page is left out: B1 moves up a level instead of landing under A
+    assert chapters([0, 2]) == [("A", 0, 1), ("B1", 1, 2)]
+    # reordered pages: the bookmarks follow, so each chapter still covers its own pages
+    assert chapters([3, 0, 1, 2]) == [("C", 0, 1), ("A", 1, 2), ("B", 2, 4), ("B / B1", 3, 4)]
+    # B1 before its parent: it can't nest under a bookmark that comes after it
+    assert chapters([2, 1]) == [("B1", 0, 1), ("B", 1, 2)]

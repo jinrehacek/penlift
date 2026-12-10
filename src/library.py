@@ -50,6 +50,7 @@ ID = re.compile(r"[A-Za-z0-9_-]{12}")
 NAME_MAX = 200
 COMPOSE_PARTS = 100  # notes in one join
 COMPOSE_PAGES = 10_000  # pages in one composed note
+COMPOSED = "note.bg.pdf"  # the `source` of a note made from other notes: it has no upload of its own
 
 STORED = ("note.ink.json", "note.ink.json.orig")  # plus the uploaded source.*: what counts against a quota
 
@@ -305,6 +306,9 @@ class Library:
         for name in (source, *STORED):
             with contextlib.suppress(OSError):
                 total += os.stat(os.path.join(self.note_dir(nid), name)).st_size
+        if source == COMPOSED:  # no upload to charge for its images: they were copied in, so they count
+            with contextlib.suppress(OSError), os.scandir(os.path.join(self.note_dir(nid), "note.images")) as it:
+                total += sum(e.stat(follow_symlinks=False).st_size for e in it if e.is_file(follow_symlinks=False))
         return total
 
     def usage(self, owner_id):
@@ -423,9 +427,9 @@ class Library:
                     shutil.copyfile(output / artifact, os.path.join(d, artifact))
             shutil.rmtree(os.path.join(d, "parts"))
             os.remove(os.path.join(d, "compose.json"))
-            if quota is not None and self.usage(owner_id) + self.note_bytes(nid, "note.bg.pdf") > quota:
+            if quota is not None and self.usage(owner_id) + self.note_bytes(nid, COMPOSED) > quota:
                 raise QuotaExceeded
-            record = NoteRecord(id=nid, owner_id=owner_id, name=name, created=time.time(), source="note.bg.pdf")
+            record = NoteRecord(id=nid, owner_id=owner_id, name=name, created=time.time(), source=COMPOSED)
             record.info = info
             with transaction.atomic():
                 record.folder = self.owned_folder(folder, owner_id) if folder else None

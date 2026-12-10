@@ -253,11 +253,13 @@ async function splitByChapters(n: NoteCard): Promise<void> {
   }
   let done = 0;
   try {
-    for (const [title, pages] of parts) {
+    // The library lists the newest note first, so the last chapter is made first and the first chapter last:
+    // the folder then reads in the book's order. The numbers keep that order clear once notes get edited.
+    const width = String(parts.length).length;
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const [title, pages] = parts[i] ?? ["", []];
       toast(`splitting: ${done} of ${parts.length} done`, 0);
-      // numbered, so the folder lists them in the book's order
-      const num = String(done + 1).padStart(String(parts.length).length, "0");
-      await compose([{ note: n.id, pages }], `${num} ${title}`, folder);
+      await compose([{ note: n.id, pages }], `${String(i + 1).padStart(width, "0")} ${title}`, folder);
       done++;
     }
     toast(`split into ${done} notes`);

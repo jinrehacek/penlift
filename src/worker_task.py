@@ -72,19 +72,7 @@ def compose(note, output, poppler):
         for page in segment["pages"]:
             at.setdefault(page, len(out.pages))
             out.pages.append(src.pages[page])
-        marks = []
-        stack = []  # (level, item): the kept bookmarks a deeper one can nest under
-        for ch in outline.chapters(str(path)):
-            if ch["page"] not in at:
-                continue
-            target = at[ch["page"]]
-            box = [float(v) for v in out.pages[target].mediabox]
-            kw = {"top": box[3] - ch["y"] * (box[3] - box[1])} if ch["y"] is not None else {}
-            item = pikepdf.OutlineItem(ch["title"], target, "XYZ" if kw else None, **kw)
-            while stack and stack[-1][0] >= ch["level"]:
-                stack.pop()
-            (stack[-1][1].children if stack else marks).append(item)
-            stack.append((ch["level"], item))
+        marks = _bookmarks(outline.chapters(str(path)), at, out.pages)
         if len(segments) > 1:
             head = pikepdf.OutlineItem(segment["title"], start)
             head.children.extend(marks)
@@ -101,6 +89,41 @@ def compose(note, output, poppler):
     subprocess.run(thumb, check=True)
     pages = ink_pages(ink)
     return {"pages": len(pages), "strokes": sum(len(p["strokes"]) for p in pages)}
+
+
+def _bookmarks(chapters, at, pages):
+    """The source's bookmarks on kept pages, as OutlineItems for the composed PDF. at maps a source page to its
+    place in the output. They come in output order, so a chapter still runs to the next bookmark when the pages
+    were reordered. A bookmark nests under its nearest kept ancestor in the source, and only if that ancestor
+    comes before it in the output; otherwise it moves up a level."""
+    import pikepdf
+
+    parents = []  # the source index of each bookmark's parent
+    for i, ch in enumerate(chapters):
+        up = i - 1
+        while up >= 0 and chapters[up]["level"] >= ch["level"]:
+            up -= 1
+        parents.append(up if up >= 0 else None)
+
+    def ancestors(i):
+        while (i := parents[i]) is not None:
+            yield i
+
+    kept = [i for i, ch in enumerate(chapters) if ch["page"] in at]
+    kept.sort(key=lambda i: (at[chapters[i]["page"]], chapters[i]["y"] or 0, i))
+    marks, stack = [], []  # stack: (source index, item) of the open branch
+    for i in kept:
+        ch = chapters[i]
+        target = at[ch["page"]]
+        box = [float(v) for v in pages[target].mediabox]
+        kw = {"top": box[3] - ch["y"] * (box[3] - box[1])} if ch["y"] is not None else {}
+        item = pikepdf.OutlineItem(ch["title"], target, "XYZ" if kw else None, **kw)
+        mine = set(ancestors(i))
+        while stack and stack[-1][0] not in mine:
+            stack.pop()
+        (stack[-1][1].children if stack else marks).append(item)
+        stack.append((i, item))
+    return marks
 
 
 def ink_pages(path):
