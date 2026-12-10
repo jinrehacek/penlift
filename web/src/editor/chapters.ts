@@ -4,7 +4,7 @@
 import { $, post } from "../common";
 import { save } from "./edits";
 import { bbox } from "./geometry";
-import { OCC } from "./panels";
+import { layoutPanels, OCC } from "./panels";
 import { dirty, pages, S, status } from "./state";
 import type { Chapter } from "./types";
 import { anchorAt } from "./zoom";
@@ -46,6 +46,7 @@ export async function initToc() {
   try {
     if (localStorage.getItem("toc") === "1") document.body.classList.add("toc-open");
   } catch {}
+  layoutPanels();
 }
 export function tocCounts() {
   // a stroke belongs to the chapter whose heading is the last one above the stroke's top edge
@@ -77,9 +78,29 @@ export function goPage(dir: number) {
   const t = pages[target].div.getBoundingClientRect();
   scrollBy(0, t.top - OCC.top - 4);
 }
+export function goToPage(i: number) {
+  const t = pages[Math.max(0, Math.min(pages.length - 1, i))].div.getBoundingClientRect();
+  scrollBy(0, t.top - OCC.top - 4);
+}
 function goTo(c: Chapter) {
   const r = pages[c.page].div.getBoundingClientRect();
-  scrollBy(0, r.top + (c.y || 0) * r.height - 76);
+  scrollBy(0, r.top + (c.y || 0) * r.height - OCC.top - 16);
+}
+/** The chapter the reader is in: the last heading above a line near the top of the view. */
+function currentChapter() {
+  const a = anchorAt(innerWidth / 2, OCC.top + 30),
+    at = pages.indexOf(a.pg) + a.fy;
+  let cur = -1;
+  CH.forEach((c, i) => {
+    if (c.page + (c.y || 0) <= at + 0.001) cur = i;
+  });
+  return cur;
+}
+export function goChapter(dir: number) {
+  if (!CH.length) return;
+  const i = currentChapter();
+  const c = CH[Math.max(0, Math.min(CH.length - 1, dir > 0 ? i + 1 : i - 1))];
+  goTo(c);
 }
 export function tocCurrent() {
   if (!CH.length) return;
@@ -97,6 +118,7 @@ export function toggleToc() {
   try {
     localStorage.setItem("toc", on ? "1" : "0");
   } catch {}
+  layoutPanels(); // the list may sit beside the page, which then moves over
   tocCurrent();
 }
 export async function exportPdf(chapter: Chapter | null) {

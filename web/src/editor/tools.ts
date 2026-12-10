@@ -1,6 +1,7 @@
 // biome-ignore-all lint/style/useTemplate: code moved as is from editor.html
 import { $, UNSAVED_DEFAULT, updateSettings } from "../common";
 import { penOnly, setFingerPref } from "./input";
+import { labelToolKeys } from "./keys";
 import { layoutPanels, placePop } from "./panels";
 import { pages, status, width } from "./state";
 import type { Fav, Layout, Page, Settings, Tool } from "./types";
@@ -63,6 +64,7 @@ export async function loadSettings() {
   ];
   if (SETTINGS.layout) LAYOUT = { ...LAYOUT, ...SETTINGS.layout };
   renderFavs();
+  labelToolKeys();
   layoutPanels();
   document.body.classList.add("laid");
   pages.forEach(applyMarkerLook);
@@ -125,6 +127,8 @@ export const addFav = () => {
 // at every zoom step.)
 const markerHidesPaper = () => SETTINGS.markerHidesPaper !== false;
 export const unsavedPref = () => SETTINGS.unsaved ?? UNSAVED_DEFAULT;
+export const clearSides = () => SETTINGS.clearSides !== false;
+export const clearEnds = () => SETTINGS.clearEnds !== false;
 export function applyMarkerLook(pg: Page) {
   if (!pg.gPaper) return;
   const hide = markerHidesPaper();
@@ -160,6 +164,13 @@ export const openSettingsMenu = (e: MouseEvent) => {
   };
   m.appendChild(f);
   m.appendChild(document.createElement("hr"));
+  const keys = document.createElement("button");
+  keys.innerHTML = "<span>Keyboard shortcuts</span><kbd>?</kbd>";
+  keys.onclick = () => {
+    m.classList.remove("open");
+    dispatchEvent(new KeyboardEvent("keydown", { key: "?" }));
+  };
+  m.appendChild(keys);
   const all = document.createElement("button");
   all.innerHTML = "<span>All settings…</span><kbd>every note</kbd>";
   all.onclick = () => {

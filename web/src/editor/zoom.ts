@@ -3,7 +3,8 @@
 import { $ } from "../common";
 import { shotK, shotQueueAdd, shotStep } from "./inkshot";
 import { stopFling } from "./input";
-import { OCC, placePop } from "./panels";
+import { fitKey } from "./keys";
+import { OCC, placePop, SIDES } from "./panels";
 import { pages, S, status } from "./state";
 import type { Anchor, FitMode, Page, Pinch, Textbox } from "./types";
 
@@ -45,8 +46,9 @@ export function anchorAt(cx: number, cy: number): Anchor {
 // zoom presets: fit width, fit page, and fixed steps (100% = 900 px wide)
 const STEPS = [25, 33, 50, 67, 75, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400].map((p) => p * 9);
 export let zoomMode: FitMode | null = null; // "width" | "page" | null: fit modes follow window resizes
-// fit width: the page runs edge to edge under the floating panels (no side padding, see body.fitw)
-const fitWidth = () => clampZoom(document.documentElement.clientWidth);
+// fit width: the page runs edge to edge between the side panels, or under them when they float (see body.fitw)
+const freeWidth = () => document.documentElement.clientWidth - SIDES.left - SIDES.right;
+const fitWidth = () => clampZoom(freeWidth());
 // fit text (experimental): the text column, not the paper, fills the width; margins scroll out of view
 let TEXTBOX: Textbox | null = null,
   textboxReq: Promise<Textbox | null> | null = null;
@@ -66,14 +68,19 @@ export function loadTextbox() {
       });
   return textboxReq;
 }
-const fitText = () =>
-  TEXTBOX
-    ? clampZoom((document.documentElement.clientWidth * 0.97) / Math.max(0.2, TEXTBOX.x1 - TEXTBOX.x0))
-    : fitWidth();
+const fitText = () => (TEXTBOX ? clampZoom((freeWidth() * 0.97) / Math.max(0.2, TEXTBOX.x1 - TEXTBOX.x0)) : fitWidth());
+/** Where pages are laid out at a fixed zoom: the window minus #pages' side padding, which keeps clear of
+ * the side panels and, when it sits beside the page, the chapters list. */
+function pageBox() {
+  const cs = getComputedStyle($("#pages")),
+    left = parseFloat(cs.paddingLeft) || 0;
+  return { left, width: document.documentElement.clientWidth - left - (parseFloat(cs.paddingRight) || 0) };
+}
 function fitPage() {
   const a = pages.length ? anchorAt(innerWidth / 2, innerHeight / 2).pg : null;
   const ratio = a ? a.wpt / (S.META.sizes[a.i][3] - S.META.sizes[a.i][1]) : 612 / 792;
-  return clampZoom((innerHeight - OCC.top - OCC.bottom - 4) * ratio); // the page fills the height under the panels
+  // the page fills the height between the panels, unless it would then be wider than the room beside them
+  return clampZoom(Math.min((innerHeight - OCC.top - OCC.bottom - 4) * ratio, pageBox().width));
 }
 export async function zoomTo(kind: FitMode | number) {
   if (kind === "text" && !TEXTBOX) {
@@ -91,12 +98,13 @@ export async function zoomTo(kind: FitMode | number) {
   else if (kind === "text") {
     setZoom(fitText(), innerWidth / 2, 80);
     const r = anchorAt(innerWidth / 2, innerHeight / 2).pg.div.getBoundingClientRect();
-    scrollBy(r.left + ((TEXTBOX!.x0 + TEXTBOX!.x1) / 2) * r.width - document.documentElement.clientWidth / 2, 0);
+    scrollBy(r.left + ((TEXTBOX!.x0 + TEXTBOX!.x1) / 2) * r.width - SIDES.left - freeWidth() / 2, 0);
   } else if (kind === "page") {
     const a = anchorAt(innerWidth / 2, innerHeight / 2);
     setZoom(fitPage());
-    const r = a.pg.div.getBoundingClientRect();
-    scrollBy(r.left + r.width / 2 - innerWidth / 2, r.top - OCC.top - 2);
+    const r = a.pg.div.getBoundingClientRect(),
+      box = pageBox();
+    scrollBy(r.left + r.width / 2 - (box.left + box.width / 2), r.top - OCC.top - 2);
   } else setZoom(kind);
 }
 export function zoomStep(dir: number) {
@@ -131,9 +139,9 @@ export function openZoomMenu() {
   const m = $("#zmenu"),
     r = $("#zlabel").getBoundingClientRect();
   const items: ([string, string, () => unknown] | null)[] = [
-    ["Fit width", "W", () => zoomTo("width")],
-    ["Fit page", "F", () => zoomTo("page")],
-    ["Fit text (experimental)", "T", () => zoomTo("text")],
+    ["Fit width", fitKey("width"), () => zoomTo("width")],
+    ["Fit page", fitKey("page"), () => zoomTo("page")],
+    ["Fit text (experimental)", fitKey("text"), () => zoomTo("text")],
     null,
     ...[50, 75, 100, 125, 150, 200, 300, 400].map((p): [string, string, () => unknown] => [
       p + "%",

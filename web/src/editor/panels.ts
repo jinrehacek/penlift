@@ -2,13 +2,18 @@
 // biome-ignore-all lint/style/useTemplate: code moved as is from editor.html
 import { $ } from "../common";
 import { pages } from "./state";
-import { LAYOUT, saveLayout } from "./tools";
+import { clearEnds, clearSides, LAYOUT, saveLayout } from "./tools";
 import type { Edge, Layout } from "./types";
 import { zoomMode, zoomTo } from "./zoom";
 
 // ---------- dockable panels: toolbar and favorites dock snap to any edge ----------
 const EDGES: Edge[] = ["top", "bottom", "left", "right"];
 export let OCC: Record<Edge, number> = { top: 0, bottom: 0, left: 0, right: 0 };
+/** What fit width and fit text leave free on each side: the side panels, and the chapters list when it sits
+ * beside the page. Zero where the user lets panels float over the page. */
+export let SIDES = { left: 0, right: 0 };
+const TOC_W = 300;
+const TOC_BESIDE_MIN = 1000; // a narrower window keeps the chapters list floating over the page
 const isSide = (e: Edge) => e === "left" || e === "right";
 export function placePop(pop: HTMLElement, r: DOMRect) {
   // open beside the anchor, away from the edge the toolbar sits on
@@ -56,9 +61,17 @@ export function layoutPanels() {
   occ[LAYOUT.bar] += thick(bar, LAYOUT.bar) + 10;
   if (showDock) occ[LAYOUT.dock] += thick(dock, LAYOUT.dock) + (stacked ? 8 : 10);
   const root = $("#pages");
+  const tocBeside = clearSides() && document.body.classList.contains("toc-open") && innerWidth >= TOC_BESIDE_MIN;
+  SIDES = clearSides() ? { left: occ.left + (tocBeside ? TOC_W + 10 : 0), right: occ.right } : { left: 0, right: 0 };
   root.style.paddingTop = 16 + occ.top + "px";
-  root.style.paddingLeft = 24 + occ.left + "px";
+  root.style.paddingLeft = 24 + Math.max(occ.left, SIDES.left) + "px";
   root.style.paddingRight = 24 + occ.right + "px";
+  root.style.setProperty("--fit-l", SIDES.left + "px");
+  root.style.setProperty("--fit-r", SIDES.right + "px");
+  // top and bottom panels: a solid strip behind them, so the page scrolls under it instead of showing through
+  const ends = clearEnds();
+  Object.assign($("#band-top").style, { display: ends && occ.top ? "block" : "none", height: occ.top + "px" });
+  Object.assign($("#band-bottom").style, { display: ends && occ.bottom ? "block" : "none", height: occ.bottom + "px" });
   // the sidebar only makes room for a top/bottom panel that actually sits above/below it
   const toc = $("#toc"),
     tocL = 10 + occ.left,
