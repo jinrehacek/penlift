@@ -26,7 +26,9 @@ Penlift keeps each imported marker's opacity and puts the color beneath the orig
 penlift serve                          # http://127.0.0.1:8765, notes kept in ~/.local/share/penlift
 ```
 
-Drop `.sdocx` exports (or any PDF) onto the page to add them. Handwritten notes without a PDF work too: their pages get Samsung's paper color and dot or line template. Each note opens in the editor; the card menu exports, renames or deletes it.
+Drop `.sdocx` exports (or any PDF) onto the page to add them. Handwritten notes without a PDF work too: their pages get Samsung's paper color and dot or line template. Each note opens in the editor; the card menu exports, renames, moves or deletes it.
+
+Folders hold notes and other folders. Drop a whole folder of `.sdocx` and PDF files, or pick one under Upload → Folder, and the library recreates its folders with the notes inside, skipping other files. A dropped folder whose name matches one already in the open folder adds to it. Drag a card onto a folder or onto the path above the cards to move it. Deleting a folder moves what it held up one level.
 
 It is a PWA: on `localhost` or over HTTPS, Chrome and Edge offer "Install app", which opens it in its own window.
 

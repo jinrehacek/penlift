@@ -229,7 +229,10 @@ def upload(request):
         if lib.usage(request.user.pk) + int(request.META.get("CONTENT_LENGTH") or 0) > quota:
             raise QuotaExceeded
     name = urllib.parse.unquote(request.headers.get("X-Filename", "upload.sdocx"))
-    return json_response({"id": lib.upload(os.path.basename(name), request.body, request.user.pk, quota)})
+    folder = request.headers.get("X-Folder") or None
+    if folder is not None and lib.owned_folder(folder, request.user.pk) is None:
+        return not_found(error="no such folder")
+    return json_response({"id": lib.upload(os.path.basename(name), request.body, request.user.pk, quota, folder)})
 
 
 @post_api
@@ -247,6 +250,48 @@ def rename(request, record):
 def delete(request, record):
     if not library(request).trash(record.pk, request.user.pk):
         return not_found(error="no such note")
+    return json_response({"ok": True})
+
+
+@post_api
+@library_only
+@with_note_record
+def move(request, record):
+    if not library(request).move_note(record.pk, request.user.pk, body_json(request)["folder"]):
+        return not_found(error="no such folder")
+    return json_response({"ok": True})
+
+
+# ---------------- folders ----------------
+@library_only
+def folders(request):
+    lib = library(request)
+    if request.method == "GET":
+        return json_response(lib.folders(request.user.pk))
+    return create_folder(request)
+
+
+@post_api
+def create_folder(request):
+    req = body_json(request)
+    fid = library(request).create_folder(request.user.pk, req["name"], req.get("parent"))
+    if fid is None:
+        return not_found(error="no such folder")
+    return json_response({"id": fid})
+
+
+@post_api
+@library_only
+def folder_action(request, fid, action):
+    lib, owner = library(request), request.user.pk
+    if action == "rename":
+        done = lib.rename_folder(fid, owner, body_json(request)["name"])
+    elif action == "move":
+        done = lib.move_folder(fid, owner, body_json(request)["parent"])
+    else:
+        done = lib.delete_folder(fid, owner)
+    if not done:
+        return not_found(error="no such folder")
     return json_response({"ok": True})
 
 

@@ -413,6 +413,67 @@ def test_rename_and_trash(lib, note, tmp_path):
     assert (tmp_path / "data" / "trash" / note / "meta.json").exists()  # moved, never removed
 
 
+def test_folders_nest_and_hold_notes(lib, note, tmp_path):
+    assert lib.json("GET", "/api/folders") == (200, [])
+    status, body = lib.json("POST", "/api/folders", {"name": "  Term   1 "})
+    assert status == 200
+    term = body["id"]
+    week = lib.json("POST", "/api/folders", {"name": "Week 1", "parent": term})[1]["id"]
+    folders = {f["id"]: f for f in lib.json("GET", "/api/folders")[1]}
+    assert (folders[term]["name"], folders[term]["parent"]) == ("Term 1", None)
+    assert folders[week]["parent"] == term
+
+    assert lib.json("GET", "/api/notes")[1][0]["folder"] is None
+    assert lib.json("POST", f"/api/notes/{note}/move", {"folder": week}) == (200, {"ok": True})
+    assert lib.json("GET", "/api/notes")[1][0]["folder"] == week
+    assert "folder" not in json.loads((tmp_path / "data" / "notes" / note / "meta.json").read_text())
+
+    pdf = tmp_path / "Second.pdf"
+    make_pdf(str(pdf), pages=1)
+    r = lib.post("/api/upload", pdf.read_bytes(), headers={"X-Filename": "Second.pdf", "X-Folder": term})
+    second = json.loads(r.data)["id"]
+    assert {n["id"]: n["folder"] for n in lib.json("GET", "/api/notes")[1]} == {note: week, second: term}
+
+    assert lib.json("POST", f"/api/folders/{week}/rename", {"name": "Algebra"}) == (200, {"ok": True})
+    # a folder can't go inside itself or its own subfolder
+    assert lib.json("POST", f"/api/folders/{term}/move", {"parent": week})[0] == 400
+    assert lib.json("POST", f"/api/folders/{term}/move", {"parent": term})[0] == 400
+    assert lib.json("POST", f"/api/folders/{week}/move", {"parent": None}) == (200, {"ok": True})
+    assert lib.json("POST", f"/api/folders/{week}/move", {"parent": term}) == (200, {"ok": True})
+
+    # deleting a folder moves what it held into its parent; the notes stay
+    assert lib.json("POST", f"/api/folders/{week}/delete") == (200, {"ok": True})
+    assert {n["id"]: n["folder"] for n in lib.json("GET", "/api/notes")[1]} == {note: term, second: term}
+    assert lib.json("POST", f"/api/folders/{term}/delete") == (200, {"ok": True})
+    assert {n["id"]: n["folder"] for n in lib.json("GET", "/api/notes")[1]} == {note: None, second: None}
+    assert lib.json("GET", "/api/folders") == (200, [])
+    assert lib.json("POST", f"/api/folders/{term}/rename", {"name": "x"})[0] == 404
+
+
+def test_folders_are_per_user(start, tmp_path, lib, note):
+    mine = lib.json("POST", "/api/folders", {"name": "Mine"})[1]["id"]
+    bob = start(data=str(tmp_path / "data"), test_username=f"bob-{uuid.uuid4().hex}")
+    assert bob.json("GET", "/api/folders") == (200, [])
+    theirs = bob.json("POST", "/api/folders", {"name": "Bob's"})[1]["id"]
+    for method, path, body in [
+        ("POST", f"/api/folders/{mine}/rename", {"name": "Bob"}),
+        ("POST", f"/api/folders/{mine}/move", {"parent": None}),
+        ("POST", f"/api/folders/{mine}/delete", b""),
+        ("POST", f"/api/folders/{theirs}/move", {"parent": mine}),
+        ("POST", "/api/folders", {"name": "In alice's", "parent": mine}),
+        ("POST", f"/api/notes/{note}/move", {"folder": theirs}),
+    ]:
+        assert bob.request(method, path, body).status == 404, path
+    # alice can't file her note into bob's folder, nor upload into it
+    assert lib.json("POST", f"/api/notes/{note}/move", {"folder": theirs})[0] == 404
+    pdf = tmp_path / "x.pdf"
+    make_pdf(str(pdf), pages=1)
+    r = lib.post("/api/upload", pdf.read_bytes(), headers={"X-Filename": "x.pdf", "X-Folder": theirs})
+    assert r.status == 404
+    assert [f["name"] for f in lib.json("GET", "/api/folders")[1]] == ["Mine"]
+    assert [n["folder"] for n in lib.json("GET", "/api/notes")[1]] == [None]
+
+
 def test_settings(lib):
     assert lib.json("GET", "/api/settings") == (200, {})
     s = {"favorites": [{"tool": "pen", "color": "#123456"}], "markerHidesPaper": False}

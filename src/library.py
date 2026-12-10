@@ -29,8 +29,8 @@ import ink as inkmod
 import outline
 import render
 import snap as snapmod
+from notes.models import Folder, UserSettings
 from notes.models import Note as NoteRecord
-from notes.models import UserSettings
 from worker import Worker, cache_root, images, read_result
 from worker_task import page_png
 
@@ -44,6 +44,9 @@ class BadUpload(ValueError):
 class QuotaExceeded(Exception):
     message = "not enough storage left: delete some notes first"
 
+
+ID = re.compile(r"[A-Za-z0-9_-]{12}")
+NAME_MAX = 200
 
 STORED = ("note.ink.json", "note.ink.json.orig")  # plus the uploaded source.*: what counts against a quota
 
@@ -146,6 +149,12 @@ def copy_images(output, folder):
         shutil.copyfile(path, os.path.join(folder, path.name))
 
 
+def folder_name(name, default="Folder"):
+    if not isinstance(name, str):
+        raise TypeError("a folder name is a string")
+    return " ".join(name.split())[:NAME_MAX] or default
+
+
 def safe_name(s):
     keep = "".join(ch if ch.isalnum() or ch in " -_.,()" else " " for ch in s)
     return " ".join(keep.split())[:80] or "note"
@@ -175,7 +184,7 @@ class Library:
         return NoteRecord.objects.filter(owner_id=owner_id)
 
     def owned_note(self, nid, owner_id, *, for_update=False):
-        if not re.fullmatch(r"[A-Za-z0-9_-]{12}", nid):
+        if not isinstance(nid, str) or not ID.fullmatch(nid):
             return None
         notes = self.owned_notes(owner_id)
         if for_update:
@@ -212,7 +221,7 @@ class Library:
                 modified = os.stat(os.path.join(self.note_dir(record.pk), "note.ink.json")).st_mtime
             except OSError:
                 continue
-            out.append({**record.info, **record.metadata(), "modified": modified})
+            out.append({**record.info, **record.metadata(), "folder": record.folder_id, "modified": modified})
         out.sort(key=lambda m: -m["modified"])
         return out
 
@@ -283,7 +292,7 @@ class Library:
             json.dump(record.metadata(), f)
         os.replace(path + ".tmp", path)
 
-    def upload(self, filename, data, owner_id, quota=None):
+    def upload(self, filename, data, owner_id, quota=None, folder=None):
         if self.worker is None:
             raise RuntimeError("single-note mode has no library folder")
         ext = os.path.splitext(filename)[1].lower()
@@ -310,6 +319,8 @@ class Library:
             )
             # Claim the ID before startup adoption can see the metadata file.
             with transaction.atomic():
+                # checked again here: the folder may have been deleted while the worker decoded the file
+                record.folder = self.owned_folder(folder, owner_id) if folder else None
                 record.save(force_insert=True)
                 self.write_meta(record)
         except Exception:
@@ -374,6 +385,79 @@ class Library:
                 os.makedirs(os.path.dirname(dest), exist_ok=True)
                 shutil.move(self.note_dir(nid), dest)
             self.notes.pop(nid, None)
+        return True
+
+    def move_note(self, nid, owner_id, folder_id):
+        """Puts a note in one of the owner's folders, or at the top level for None. False if either is not theirs."""
+        with transaction.atomic():
+            record = self.owned_note(nid, owner_id, for_update=True)
+            folder = self.owned_folder(folder_id, owner_id) if folder_id is not None else None
+            if record is None or (folder_id is not None and folder is None):
+                return False
+            record.folder = folder
+            record.save(update_fields=["folder"])
+        return True
+
+    # --- folders ---
+    def folders(self, owner_id):
+        return [f.info() for f in Folder.objects.filter(owner_id=owner_id).order_by("name", "created")]
+
+    def owned_folder(self, fid, owner_id, *, for_update=False):
+        if not isinstance(fid, str) or not ID.fullmatch(fid):
+            return None
+        folders = Folder.objects.filter(owner_id=owner_id)
+        if for_update:
+            folders = folders.select_for_update()
+        return folders.filter(pk=fid).first()
+
+    def create_folder(self, owner_id, name, parent_id=None):
+        """A new folder, in the parent folder if one is given. None if the parent is not the owner's."""
+        name = folder_name(name)
+        with transaction.atomic():
+            parent = self.owned_folder(parent_id, owner_id) if parent_id is not None else None
+            if parent_id is not None and parent is None:
+                return None
+            folder = Folder(id=uuid.uuid4().hex[:12], owner_id=owner_id, name=name, parent=parent, created=time.time())
+            folder.save(force_insert=True)
+        return folder.pk
+
+    def rename_folder(self, fid, owner_id, name):
+        with transaction.atomic():
+            folder = self.owned_folder(fid, owner_id, for_update=True)
+            if folder is None:
+                return False
+            folder.name = folder_name(name, folder.name)
+            folder.save(update_fields=["name"])
+        return True
+
+    def move_folder(self, fid, owner_id, parent_id):
+        """Puts a folder inside another, or at the top level for None. A folder can't go inside itself or
+        anything it contains: that raises ValueError. False if either folder is not the owner's."""
+        with transaction.atomic():
+            # lock every folder of the owner: two moves at once could otherwise each pass the check and make a loop
+            mine = {f.pk: f for f in Folder.objects.filter(owner_id=owner_id).select_for_update()}
+            folder = mine.get(fid) if isinstance(fid, str) else None
+            parent = mine.get(parent_id) if isinstance(parent_id, str) else None
+            if folder is None or (parent_id is not None and parent is None):
+                return False
+            up = parent
+            while up is not None:
+                if up.pk == folder.pk:
+                    raise ValueError("a folder can't go inside itself")
+                up = mine.get(up.parent_id)
+            folder.parent = parent
+            folder.save(update_fields=["parent"])
+        return True
+
+    def delete_folder(self, fid, owner_id):
+        """Removes a folder. Its notes and folders move up into its parent, so nothing inside is lost."""
+        with transaction.atomic():
+            folder = self.owned_folder(fid, owner_id, for_update=True)
+            if folder is None:
+                return False
+            NoteRecord.objects.filter(owner_id=owner_id, folder=folder).update(folder=folder.parent_id)
+            Folder.objects.filter(owner_id=owner_id, parent=folder).update(parent=folder.parent_id)
+            folder.delete()
         return True
 
     # --- settings (favorite pens etc.) ---
