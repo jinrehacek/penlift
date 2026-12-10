@@ -1,7 +1,7 @@
 """Reader/editor for Samsung Notes .sdocx exports (reverse-engineered, partial).
 
 Container: ZIP with note.note, pageIdInfo.dat (page order), <uuid>.page (one per page),
-media/ (background PDF, if any; images as .spi), end_tag.bin.
+media/ (background PDF, if any; drawn-in images as .spi, pasted ones as PNG or JPEG), end_tag.bin.
 
 Page header: see Page. A page either shows a page of the note's PDF (by index) or is
 paper: a background color plus a built-in template (dots, lines).
