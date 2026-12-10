@@ -139,9 +139,9 @@ export function openZoomMenu() {
   const m = $("#zmenu"),
     r = $("#zlabel").getBoundingClientRect();
   const items: ([string, string, () => unknown] | null)[] = [
-    ["Fit width", fitKey("W"), () => zoomTo("width")],
-    ["Fit page", "F", () => zoomTo("page")],
-    ["Fit text (experimental)", fitKey("T"), () => zoomTo("text")],
+    ["Fit width", fitKey("width"), () => zoomTo("width")],
+    ["Fit page", fitKey("page"), () => zoomTo("page")],
+    ["Fit text (experimental)", fitKey("text"), () => zoomTo("text")],
     null,
     ...[50, 75, 100, 125, 150, 200, 300, 400].map((p): [string, string, () => unknown] => [
       p + "%",

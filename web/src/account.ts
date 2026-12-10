@@ -310,9 +310,9 @@ async function settings(): Promise<void> {
       <p class="small indent">The page scrolls under a solid strip instead of showing through around the toolbar.</p>
       <h2>Keyboard</h2>
       <label class="check"><input type="radio" name="keys" value="standard"> Standard</label>
-      <p class="small indent">Tools on their initials: V select, L lasso, P pen, H highlighter, E eraser. W and T fit width and text.</p>
-      <label class="check"><input type="radio" name="keys" value="vi"> Vi</label>
-      <p class="small indent">H J K L work as the arrow keys. Tools on Q W E R T: select, lasso, pen, highlighter, eraser. Shift+W and Shift+T fit width and text.</p>
+      <p class="small indent">Tools on their initials: V select, L lasso, P pen, H highlighter, E eraser. W, F and T fit width, page and text.</p>
+      <label class="check"><input type="radio" name="keys" value="home"> Home row</label>
+      <p class="small indent">Every key within reach of resting hands, and Shift does more of the same. Left hand: tools on Q W E R T, Z undo, X delete. Right hand: H J K L move like the arrow keys, I and O zoom, M fits. Press ? in a note for the full list.</p>
       <p id="msg" class="msg"></p>
     </form>
     <div class="actions"><a class="secondary" href="/">← Library</a><a class="secondary" href="/account" id="acct" hidden>Account</a></div>`);
@@ -324,7 +324,8 @@ async function settings(): Promise<void> {
   if (radio) radio.checked = true;
   for (const name of ["markerHidesPaper", "clearSides", "clearEnds"] as const)
     $<HTMLInputElement>(`input[name=${name}]`, form).checked = current[name] !== false;
-  $<HTMLInputElement>(`input[name=keys][value="${current.keys === "vi" ? "vi" : "standard"}"]`, form).checked = true;
+  $<HTMLInputElement>(`input[name=keys][value="${current.keys === "home" ? "home" : "standard"}"]`, form).checked =
+    true;
   form.onsubmit = (e) => e.preventDefault();
   form.onchange = async (e) => {
     const input = e.target as HTMLInputElement;

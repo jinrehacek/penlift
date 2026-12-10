@@ -199,6 +199,18 @@ body.fitw .page, body.fitp .page { margin-bottom: 4px; box-shadow: none; }
   color: var(--fg); font: inherit; cursor: pointer; }
 #leavedlg button:hover { background: var(--hover); }
 #leavedlg button.primary { border-color: transparent; background: var(--accent); color: #fff; }
+#keysdlg { width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 18px 20px; border: 1px solid var(--line);
+  border-radius: 14px; background: var(--bar); color: var(--fg); box-shadow: 0 12px 40px rgba(0,0,0,.28); }
+#keysdlg::backdrop { background: rgba(0,0,0,.3); }
+#keysdlg header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+#keysdlg h2 { margin: 0; font-size: 15px; }
+#keysdlg .hint { color: var(--muted); font-size: 12px; }
+#keysbody { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 4px 28px; }
+#keysbody h3 { margin: 12px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.krow { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.krow kbd { color: var(--fg); font: 600 11.5px ui-monospace, monospace; white-space: nowrap; }
+#keysclose { width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; color: var(--fg); font-size: 18px; cursor: pointer; }
+#keysclose:hover { background: var(--hover); }
 body.drawing svg { cursor: crosshair; }
 body.erasing svg { cursor: cell; }
 </style>
@@ -253,6 +265,11 @@ body.erasing svg { cursor: cell; }
 </div>
 <aside id="toc"><h2>Chapters</h2><div class="list"></div></aside>
 <div id="status"></div>
+<dialog id="keysdlg">
+  <header><h2>Keyboard shortcuts</h2><button id="keysclose" aria-label="Close">×</button></header>
+  <div class="hint">Settings switch between the standard and the home-row layout.</div>
+  <div id="keysbody"></div>
+</dialog>
 <dialog id="leavedlg">
   <p id="leavemsg"></p>
   <p class="hint">Settings decide whether Penlift saves by itself, asks, or does neither.</p>

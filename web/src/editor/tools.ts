@@ -164,6 +164,13 @@ export const openSettingsMenu = (e: MouseEvent) => {
   };
   m.appendChild(f);
   m.appendChild(document.createElement("hr"));
+  const keys = document.createElement("button");
+  keys.innerHTML = "<span>Keyboard shortcuts</span><kbd>?</kbd>";
+  keys.onclick = () => {
+    m.classList.remove("open");
+    dispatchEvent(new KeyboardEvent("keydown", { key: "?" }));
+  };
+  m.appendChild(keys);
   const all = document.createElement("button");
   all.innerHTML = "<span>All settings…</span><kbd>every note</kbd>";
   all.onclick = () => {

@@ -4,7 +4,7 @@
 // The note editor: loads the ink and page images, then wires the toolbar, pointer input and keyboard.
 // Event wiring happens here, in the order the old inline script ran it, after every module has loaded.
 import { $, registerServiceWorker } from "../common";
-import { exportPdf, goPage, initToc, tocCurrent, toggleToc } from "./chapters";
+import { exportPdf, goChapter, goPage, goToPage, initToc, tocCurrent, toggleToc } from "./chapters";
 import { bindColorPicker, buildSwatches } from "./colors";
 import {
   applyToSelection,
@@ -21,12 +21,12 @@ import {
 import { imagesOf } from "./geometry";
 import { shotDrop, shotInkChanged, shotQueueAdd } from "./inkshot";
 import { drag, onDown, onMove, onUp, PALM_MS, penLast, stopFling } from "./input";
-import { isFitKey, keyScheme, toolForKey, VI_ARROWS } from "./keys";
+import { HOME_ARROWS, keyScheme, keySheet, toolForKey } from "./keys";
 import { bindPanels, layoutPanels } from "./panels";
 import { liveInit, RAW, renderPage } from "./render";
 import { el, pages, S, status, width } from "./state";
 import { addFav, applyMarkerLook, FAVS, loadSettings, markFav, openSettingsMenu, setTool, tool, useFav } from "./tools";
-import type { Ink, Meta, Tool } from "./types";
+import type { FitMode, Ink, Meta, Tool } from "./types";
 import { guardLink } from "./unsaved";
 import {
   anchorAt,
@@ -128,7 +128,7 @@ async function init() {
   buildSwatches();
   setTool("select");
   setZoom(zoom);
-  status("loaded");
+  status("loaded · press ? for keyboard shortcuts");
   loadTextbox();
   initToc().then(() => {
     $("#tocbtn").classList.toggle("on", document.body.classList.contains("toc-open"));
@@ -226,15 +226,57 @@ addEventListener("contextmenu", (e) => {
   )
     e.preventDefault();
 });
+// home-row layout: M steps through the fit modes
+const FITS: FitMode[] = ["width", "page", "text"];
+const nextFit = () => FITS[(FITS.indexOf(zoomMode as FitMode) + 1) % FITS.length];
+function showKeys() {
+  const d = $<HTMLDialogElement>("#keysdlg"),
+    body = $("#keysbody", d);
+  body.replaceChildren();
+  for (const [group, rows] of keySheet()) {
+    const sec = document.createElement("section");
+    const h = document.createElement("h3");
+    h.textContent = group;
+    sec.appendChild(h);
+    for (const [what, keys] of rows) {
+      const row = document.createElement("div");
+      row.className = "krow";
+      const a = document.createElement("span"),
+        b = document.createElement("kbd");
+      a.textContent = what;
+      b.textContent = keys;
+      row.append(a, b);
+      sec.appendChild(row);
+    }
+    body.appendChild(sec);
+  }
+  d.showModal();
+}
+$("#keysclose").onclick = () => $<HTMLDialogElement>("#keysdlg").close();
+$("#keysdlg").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) (e.currentTarget as HTMLDialogElement).close(); // a click on the backdrop
+});
 addEventListener("keydown", (e) => {
   if ((e.target as HTMLElement).tagName === "INPUT" || (e.target as HTMLElement).tagName === "SELECT") return;
-  if ($<HTMLDialogElement>("#leavedlg").open) return; // the dialog takes the keys; Escape closes it
+  if (document.querySelector("dialog[open]")) return; // an open dialog takes the keys; Escape closes it
   let k = e.key.toLowerCase();
   const mod = e.ctrlKey || e.metaKey;
-  // vi layout: h j k l are the arrow keys, for nudging a selection and for paging and scrolling
-  const viMove = keyScheme() === "vi" && !mod && !e.altKey && k in VI_ARROWS;
-  if (viMove) k = VI_ARROWS[k];
-  if (mod && (k === "=" || k === "+")) {
+  const home = keyScheme() === "home" && !e.altKey;
+  // home-row layout: h j k l are the arrow keys; Shift is the bigger move
+  const homeMove = home && !mod && k in HOME_ARROWS;
+  if (homeMove) k = HOME_ARROWS[k];
+  if (e.key === "?") showKeys();
+  else if (homeMove && e.shiftKey && !sel.ids.size) {
+    // Shift+H and Shift+L: first and last page; Shift+J and Shift+K: half a screen
+    e.preventDefault();
+    if (k === "arrowleft" || k === "arrowright") goToPage(k === "arrowleft" ? 0 : pages.length - 1);
+    else scrollBy(0, (k === "arrowdown" ? 1 : -1) * (innerHeight / 2));
+  } else if (home && !mod && k === "z") e.shiftKey ? swap(redoStack, undoStack) : swap(undoStack, redoStack);
+  else if (home && !mod && k === "x") deleteSelection();
+  else if (home && !mod && (k === "i" || k === "o")) zoomStep(k === "i" ? 1 : -1);
+  else if (home && !mod && k === "m") zoomTo(nextFit());
+  else if (!mod && (e.key === "[" || e.key === "]")) goChapter(e.key === "]" ? 1 : -1);
+  else if (mod && (k === "=" || k === "+")) {
     e.preventDefault();
     zoomStep(1);
   } else if (mod && k === "-") {
@@ -245,9 +287,9 @@ addEventListener("keydown", (e) => {
     zoomTo("width");
   } else if (!mod && (k === "+" || k === "=")) zoomStep(1);
   else if (!mod && k === "-") zoomStep(-1);
-  else if (!mod && k === "w" && isFitKey(e.shiftKey)) zoomTo("width");
-  else if (!mod && k === "f") zoomTo("page");
-  else if (!mod && k === "t" && isFitKey(e.shiftKey)) zoomTo("text");
+  else if (!home && !mod && k === "w") zoomTo("width");
+  else if (!home && !mod && k === "f") zoomTo("page");
+  else if (!home && !mod && k === "t") zoomTo("text");
   else if (!mod && /^[1-8]$/.test(k) && FAVS[+k - 1]) useFav(FAVS[+k - 1]);
   else if (mod && k === "z") {
     e.preventDefault();
@@ -280,7 +322,7 @@ addEventListener("keydown", (e) => {
     // otherwise: page turn
     e.preventDefault();
     goPage(k === "arrowleft" || k === "pageup" ? -1 : 1);
-  } else if (viMove) {
+  } else if (homeMove) {
     // j and k: scroll like the arrow keys, which the browser does by itself
     e.preventDefault();
     scrollBy(0, k === "arrowdown" ? 80 : -80);
