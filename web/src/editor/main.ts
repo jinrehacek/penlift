@@ -256,32 +256,40 @@ $("#keysclose").onclick = () => $<HTMLDialogElement>("#keysdlg").close();
 $("#keysdlg").addEventListener("click", (e) => {
   if (e.target === e.currentTarget) (e.currentTarget as HTMLDialogElement).close(); // a click on the backdrop
 });
-// j and k scroll at a steady speed for as long as the key is held, and a tap at least GLIDE_MIN, the way
-// the browser scrolls for the arrow keys. A scrollBy per key press jumped, then jumped again on each repeat.
+// j and k scroll at a steady speed for as long as the key is held, the way the browser scrolls for the arrow
+// keys. A page can't press a real arrow key, and the browser's own smooth scrollBy restarts its ease-in on
+// every auto-repeat, which stuttered between 3 and 21 px a frame; this keeps an even 18.
 const GLIDE_SPEED = 1100; // px per second, reached after GLIDE_RAMP ms; a tap moves gently, a hold speeds up
 const GLIDE_RAMP = 250;
-const GLIDE_MIN = 50;
-let glide: { dir: number; start: number; last: number; moved: number; held: boolean } | null = null;
+const GLIDE_EASE = 120; // ms to slow to a stop once the key is up
+const GLIDE_TAP = 12; // px a tap covers before it starts to slow, about 40 in all like an arrow tap
+let glide: { dir: number; start: number; last: number; moved: number; held: boolean; ease: number } | null = null;
 function glideStart(dir: number) {
   if (glide && glide.dir === dir) {
     glide.held = true;
+    glide.ease = 0;
     return;
   }
   const first = !glide;
   const now = performance.now();
-  glide = { dir, start: now, last: now, moved: 0, held: true };
+  glide = { dir, start: now, last: now, moved: 0, held: true, ease: 0 };
   if (first) requestAnimationFrame(glideStep);
 }
 function glideStep(now: number) {
   const g = glide;
   if (!g) return;
-  const speed = GLIDE_SPEED * Math.min(1, 0.3 + (0.7 * (now - g.start)) / GLIDE_RAMP);
+  if (!g.held && !g.ease && g.moved >= GLIDE_TAP) g.ease = now;
+  const slow = g.ease ? 1 - (now - g.ease) / GLIDE_EASE : 1;
+  if (slow <= 0) {
+    glide = null;
+    return;
+  }
+  const speed = GLIDE_SPEED * Math.min(1, 0.3 + (0.7 * (now - g.start)) / GLIDE_RAMP) * slow;
   const dy = (Math.max(0, Math.min(50, now - g.last)) / 1000) * speed;
   g.last = now;
   scrollBy(0, g.dir * dy);
   g.moved += dy;
-  if (!g.held && g.moved >= GLIDE_MIN) glide = null;
-  else requestAnimationFrame(glideStep);
+  requestAnimationFrame(glideStep);
 }
 const glideStop = () => {
   if (glide) glide.held = false;
