@@ -193,7 +193,7 @@ def test_quota(accounts, tmp_path):
 def test_admin_takes_over_single_user_notes(start_both, tmp_path):
     from django.contrib.auth import get_user_model
 
-    from notes.models import Note
+    from notes.models import Folder, Note
     from penlift_site.models import Instance
 
     assert not get_user_model().objects.filter(is_superuser=True).exists(), "only this test creates admins"
@@ -203,6 +203,8 @@ def test_admin_takes_over_single_user_notes(start_both, tmp_path):
     assert status == 200
     nid = body["id"]
     assert off.json("POST", "/api/settings", {"pens": "mine"}) == (200, {"ok": True})
+    folder = off.json("POST", "/api/folders", {"name": "Term 1"})[1]["id"]
+    assert off.json("POST", f"/api/notes/{nid}/move", {"folder": folder}) == (200, {"ok": True})
 
     # accounts on before there is an admin: the notes wait, and nobody can open them
     start_both(data, accounts=True)
@@ -214,7 +216,8 @@ def test_admin_takes_over_single_user_notes(start_both, tmp_path):
         assert Note.objects.get(pk=nid).owner == admin
         status, body = c.json("POST", f"{API}/auth/login", {"email": "admin@example.com", "password": PASSWORD})
         assert status == 200, body
-        assert [n["id"] for n in c.json("GET", "/api/notes")[1]] == [nid]
+        assert [(n["id"], n["folder"]) for n in c.json("GET", "/api/notes")[1]] == [(nid, folder)]
+        assert [f["id"] for f in c.json("GET", "/api/folders")[1]] == [folder]  # the folders come along
         assert c.json("GET", "/api/settings") == (200, {"pens": "mine"})
         assert c.json("GET", "/api/account")[1]["user"] == {"email": "admin@example.com", "admin": True}
         assert c.get("/admin/").status == 200
@@ -238,6 +241,7 @@ def test_admin_takes_over_single_user_notes(start_both, tmp_path):
         assert not (tmp_path / "data" / "notes" / bobs).exists()
     finally:
         Note.objects.filter(owner=admin).delete()
+        Folder.objects.filter(owner=admin).delete()
         admin.delete()
         Instance.objects.filter(pk=1).update(notes_adopted=False)
 

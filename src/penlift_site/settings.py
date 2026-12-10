@@ -44,7 +44,14 @@ ACCOUNTS = flag("PENLIFT_ACCOUNTS")
 
 def database(url):
     if not url:
-        return {"ENGINE": "django.db.backends.sqlite3", "NAME": DATA_DIR / "penlift.sqlite3"}
+        # A transaction that reads and then writes can't wait for another writer in SQLite's default mode: it
+        # fails at once with "database is locked". Taking the write lock at BEGIN makes it wait its turn instead,
+        # which a folder of uploads arriving together needs.
+        return {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": DATA_DIR / "penlift.sqlite3",
+            "OPTIONS": {"transaction_mode": "IMMEDIATE", "timeout": 20},
+        }
     u = urllib.parse.urlsplit(url)
     if u.scheme not in ("postgres", "postgresql"):
         raise ValueError("PENLIFT_DATABASE_URL must be a postgres:// URL")
