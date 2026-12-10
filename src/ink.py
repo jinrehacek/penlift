@@ -21,11 +21,14 @@ Script helpers (all take the loaded dict):
   add(ink, page_index, pts, tool="pen", color="#001176", width=6.8, alpha=1.0)
 """
 
+import contextlib
 import io
 import json
 import math
 import os
 import re
+import stat
+import tempfile
 import uuid
 
 import pikepdf
@@ -207,11 +210,30 @@ def load(path):
         return json.load(f)
 
 
+_UMASK = os.umask(0)
+os.umask(_UMASK)  # reading the umask means setting it; this runs once, at import
+
+
+def _mode_for(path):
+    """The permissions the ink file has, or the ones a plain open() would give a new file."""
+    try:
+        return stat.S_IMODE(os.stat(path).st_mode)
+    except FileNotFoundError:
+        return 0o666 & ~_UMASK
+
+
 def save(ink, path):
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(ink, f, separators=(",", ":"))
-    os.replace(tmp, path)
+    # A temp file of its own: two saves of one note at once must not rename each other's file away.
+    fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".tmp", dir=os.path.dirname(path) or ".")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(ink, f, separators=(",", ":"))
+        os.chmod(tmp, _mode_for(path))  # mkstemp makes it 0600
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+        raise
 
 
 def background_path(ink_path, ink):

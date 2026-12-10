@@ -1,4 +1,4 @@
-"""Placed rectangular SPI images in Samsung Notes page layers."""
+"""Placed rectangular images in Samsung Notes page layers: drawn-in images as .spi, pasted ones as PNG or JPEG."""
 
 import hashlib
 import io
@@ -7,6 +7,15 @@ import os
 import struct
 import uuid
 import warnings
+
+RASTER = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".webp": "WEBP"}  # pasted images keep their own format
+MAX_PIXELS = 65536 * 256  # what spi.decode() accepts; a larger image is skipped, not allowed to exhaust memory
+
+
+def _media_kind(name):
+    """'spi', a Pillow format name, or None for media that is not an image (the background PDF)."""
+    ext = os.path.splitext(name)[1].lower()
+    return "spi" if ext == ".spi" else RASTER.get(ext)
 
 
 def media_files(files):
@@ -29,7 +38,7 @@ def media_files(files):
                 name = "media/" + data[start : start + chars * 2].decode("utf-16le")
             except UnicodeDecodeError:
                 name = ""
-            if name.endswith(".spi") and name in files:
+            if _media_kind(name) and name in files:
                 result[media_id] = name
         offset = end
     return result
@@ -107,17 +116,35 @@ def placements(page):
 IMAGE_NAME = r"[0-9a-f]{16}\.png"  # what extract() writes; the server and the renderer accept nothing else
 
 
+def decode(name, data):
+    """A Pillow image of one media file, or ValueError for one we can't or won't decode."""
+    kind = _media_kind(name)
+    if kind == "spi":
+        import spi
+
+        return spi.decode(data)
+    from PIL import Image
+
+    try:
+        image = Image.open(io.BytesIO(data), formats=[kind])
+        if image.width * image.height > MAX_PIXELS:
+            raise ValueError("image too large")
+        image.load()
+    except (OSError, SyntaxError, Image.DecompressionBombError) as error:
+        raise ValueError(f"unreadable {kind} image") from error
+    return image if image.mode in ("RGB", "RGBA") else image.convert("RGBA")
+
+
 def extract(note, out_dir, page_w):
     """Write each placed image once as <hash>.png in out_dir. Returns, per note page, the placements as
     {"id", "file", "bbox": [x0, y0, x1, y1]} in ink units (the page is page_w wide)."""
     pages = [[] for _ in note.pages]
-    if not any(n.endswith(".spi") and "@page_" not in n for n in note.files):
+    # *@page_*.spi files are page previews; a note with no other image media has nothing placed to look for
+    if not any(_media_kind(n) and n.startswith("media/") and "@page_" not in n for n in note.files):
         return pages
     assets = media_files(note.files)
     if not assets:
         return pages
-    import spi
-
     written = {}
     for i, pg in enumerate(note.pages):
         for media_id, (left, top, right, bottom) in placements(pg):
@@ -126,8 +153,8 @@ def extract(note, out_dir, page_w):
                 continue
             if name not in written:
                 try:
-                    pixels = spi.decode(note.files[name])
-                except spi.SpiError as error:
+                    pixels = decode(name, note.files[name])
+                except ValueError as error:  # spi.SpiError is one
                     warnings.warn(f"Skipping {name}: {error}", stacklevel=2)
                     written[name] = None
                     continue
