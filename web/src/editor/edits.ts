@@ -90,6 +90,7 @@ export function select(pi: number, ids: string[], add?: boolean) {
 // One save at a time: two requests in flight could land in either order, and the older body would win.
 let queue: Promise<boolean> = Promise.resolve(true);
 export let saving = false;
+export let lastSaveFailed = false; // the server didn't take the latest save: nothing is known to reach it
 export function save(): Promise<boolean> {
   queue = queue.then(saveNow);
   return queue;
@@ -105,11 +106,13 @@ async function saveNow() {
     const r = await post("ink", JSON.stringify(S.INK));
     if (!r.ok) throw new Error(String(r.status));
   } catch {
+    lastSaveFailed = true;
     status("save failed");
     return false;
   } finally {
     saving = false;
   }
+  lastSaveFailed = false;
   if (at === edits) setDirty(false); // else a newer edit is still unsaved
   return true;
 }

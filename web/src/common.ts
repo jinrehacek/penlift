@@ -54,8 +54,15 @@ export type UnsavedPref = "autosave" | "ask" | "discard";
 export const UNSAVED_DEFAULT: UnsavedPref = "autosave";
 
 /** Changes some of the user's settings. The server stores the whole object, so read it first and keep the rest;
- * if it can't be read, write nothing rather than replace it with the patch alone. */
-export async function updateSettings(patch: Record<string, unknown>): Promise<boolean> {
+ * if it can't be read, write nothing rather than replace it with the patch alone. Within one page the changes
+ * apply in order; two tabs changing settings at the same moment can still race. */
+let settingsQueue: Promise<boolean> = Promise.resolve(true);
+export function updateSettings(patch: Record<string, unknown>): Promise<boolean> {
+  // one read-and-write at a time, or two quick changes would both read the old object and one would be lost
+  settingsQueue = settingsQueue.then(() => writeSettings(patch));
+  return settingsQueue;
+}
+async function writeSettings(patch: Record<string, unknown>): Promise<boolean> {
   try {
     const r = await fetch("/api/settings");
     if (!r.ok) return false;

@@ -36,7 +36,8 @@ export function setColor(c: string) {
 }
 // ---------- favorite pens (saved on the server, shared by all notes) ----------
 export let FAVS: Fav[] = [],
-  SETTINGS: Settings = {};
+  SETTINGS: Settings = {},
+  settingsLoaded = false;
 const FAV_ICON = {
   pen: '<svg viewBox="0 0 24 24"><path class="ol" d="M16.5 3.5l4 4L9 19l-5 1 1-5z"/><path class="fill" d="M4 20l1.3-4.2 2.9 2.9z"/></svg>',
   highlighter:
@@ -52,6 +53,7 @@ export async function loadSettings() {
   } catch {
     SETTINGS = {};
   }
+  settingsLoaded = true;
   FAVS = SETTINGS.favorites || [
     { tool: "pen", color: "#001176", width: 6.8 },
     { tool: "pen", color: "#138416", width: 6.8 },
