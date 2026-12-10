@@ -26,6 +26,7 @@ DPIS = (144, 216, 300, 432, 600, 864)
 TASK = Path(__file__).with_name("worker_task.py").resolve()
 OUTPUTS = {
     "import": ("result.json", "note.ink.json", "note.bg.pdf", "thumb.png"),
+    "compose": ("result.json", "note.bg.pdf", "thumb.png"),
     "page": ("page.png",),
     "sizes": ("result.json",),
     "lines": ("result.json",),
@@ -104,7 +105,12 @@ def _note_path(root, nid, op, args):
     note = notes / nid
     if note.resolve() != note or not note.is_dir():
         raise WorkerError(400)
-    inputs = ["source" + args["ext"]] if op == "import" else ["note.bg.pdf"]
+    if op == "import":
+        inputs = ["source" + args["ext"]]
+    elif op == "compose":
+        inputs = ["compose.json", "note.ink.json"]
+    else:
+        inputs = ["note.bg.pdf"]
     if op == "export":
         inputs.append("note.ink.json")
     for name in inputs:
@@ -191,7 +197,7 @@ class LocalWorker:
                     shutil.rmtree(entry.path, ignore_errors=True)
 
     def _run(self, op, note, output, args):
-        programs = {"page": ["pdftocairo"], "import": ["pdftocairo"], "lines": ["pdftotext"]}
+        programs = {"page": ["pdftocairo"], "import": ["pdftocairo"], "compose": ["pdftocairo"], "lines": ["pdftotext"]}
         poppler = {}
         for name in programs.get(op, ()):
             if not (exe := shutil.which(name)):

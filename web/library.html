@@ -73,6 +73,19 @@ button.iconbtn { border: 0; background: none; cursor: pointer; }
 .target { outline: 2px solid var(--accent); outline-offset: 2px; }
 .menu { max-height: min(60vh, 420px); overflow-y: auto; }
 .menu button:disabled { color: var(--muted); cursor: default; background: transparent; }
+.pick { position: absolute; top: 8px; left: 8px; width: 26px; height: 26px; display: grid; place-items: center; padding: 0;
+  border: 2px solid var(--muted); border-radius: 50%; background: color-mix(in srgb, var(--card) 85%, transparent);
+  color: #fff; font: 600 12px/1 system-ui, sans-serif; cursor: pointer; opacity: 0; transition: opacity .12s; }
+.card:hover .pick, .pick:focus, body.picking .pick { opacity: 1; }
+.card.picked { outline: 3px solid var(--accent); outline-offset: -3px; }
+.card.picked .pick { background: var(--accent); border-color: var(--accent); }
+#picked { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 15; display: flex; align-items: center;
+  gap: 8px; padding: 8px 8px 8px 16px; border-radius: 12px; background: var(--card); border: 1px solid var(--line);
+  box-shadow: 0 8px 24px rgba(0,0,0,.18); white-space: nowrap; }
+#picked[hidden] { display: none; }
+#picked .btn:disabled { opacity: .5; cursor: default; filter: none; }
+.ghost { height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; background: none; color: var(--fg); font: inherit; cursor: pointer; }
+.ghost:hover { background: var(--hover); }
 #drop { position: fixed; inset: 0; z-index: 30; display: none; place-items: center; background: color-mix(in srgb, var(--accent) 18%, transparent);
   border: 3px dashed var(--accent); font-size: 20px; font-weight: 600; color: var(--accent); }
 body.dragging #drop { display: grid; }
@@ -120,6 +133,10 @@ body.dragging #drop { display: grid; }
   </div>
 </header>
 <main><nav id="crumbs" aria-label="Folders"></nav><div id="folders"></div><div id="grid"></div></main>
+<div id="picked" hidden><span id="pickcount"></span>
+  <button class="btn" id="join" title="Join the selected notes, in the order picked, into a new note">Join</button>
+  <button class="ghost" id="pickmove">Move to…</button>
+  <button class="ghost" id="pickclear" title="Clear the selection (Esc)">Clear</button></div>
 <div id="drop">Drop .sdocx or .pdf files, or folders of them</div>
 <div id="toast"></div>
 <script type="module" src="/static/library.js"></script>

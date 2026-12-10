@@ -24,6 +24,8 @@ interface Dragged {
   id: string;
 }
 
+/** Selected notes in the order they were picked, which is the order Join puts them in. */
+let picked: string[] = [];
 let NOTES: NoteCard[] = [];
 let FOLDERS: Folder[] = [];
 let ME: Me = { accounts: false };
@@ -112,6 +114,7 @@ addEventListener("popstate", () => {
 function render(): void {
   const q = $<HTMLInputElement>("#q").value.trim().toLowerCase();
   renderCrumbs();
+  renderPicked();
   // a search looks through every folder; otherwise only what sits in the open one
   const folders = q
     ? FOLDERS.filter((f) => f.name.toLowerCase().includes(q))
@@ -132,6 +135,139 @@ function render(): void {
     return;
   }
   for (const n of notes) grid.appendChild(noteCard(n, q !== ""));
+}
+
+// ---------------- selection, joining and taking pages out ----------------
+function pick(id: string): void {
+  picked = picked.includes(id) ? picked.filter((p) => p !== id) : [...picked, id];
+  render();
+}
+
+function renderPicked(): void {
+  picked = picked.filter((id) => NOTES.some((n) => n.id === id)); // deleted meanwhile
+  document.body.classList.toggle("picking", picked.length > 0);
+  $("#picked").hidden = !picked.length;
+  $("#pickcount").textContent = `${picked.length} selected`;
+  $<HTMLButtonElement>("#join").disabled = picked.length < 2;
+}
+
+const noteById = (id: string): NoteCard | undefined => NOTES.find((n) => n.id === id);
+
+/** Asks the server for a new note made of these parts, in the open folder. Resolves with its id. */
+async function compose(parts: { note: string; pages?: number[] }[], name: string, folder = here): Promise<string> {
+  const r = await post("/api/compose", JSON.stringify({ parts, name, folder }));
+  if (!r.ok) {
+    let m = "could not make the note";
+    try {
+      m = ((await r.json()) as { error?: string }).error || m;
+    } catch {}
+    throw new Error(m);
+  }
+  return ((await r.json()) as { id: string }).id;
+}
+
+async function join(): Promise<void> {
+  const notes = picked.map(noteById).filter((n): n is NoteCard => !!n);
+  const name = prompt(`Join ${notes.length} notes, in the order picked, into a new note named`, notes[0]?.name ?? "");
+  if (name === null) return;
+  toast(`joining ${notes.length} notes…`, 0);
+  try {
+    await compose(
+      notes.map((n) => ({ note: n.id })),
+      name,
+    );
+    picked = [];
+    toast(`made “${name || notes[0]?.name}”`);
+  } catch (e) {
+    toast(e instanceof Error ? e.message : "join failed", 6000);
+  }
+  await load();
+  await loadAccount();
+}
+
+/** "1-3, 7, 9-" as 0-based page indices, in the order written; null if it names no page or one past the end. */
+function parsePages(text: string, count: number): number[] | null {
+  const out: number[] = [];
+  for (const raw of text.split(",")) {
+    const part = raw.trim();
+    if (!part) continue;
+    const m = part.match(/^(\d*)\s*[-–]\s*(\d*)$/) ?? part.match(/^(\d+)()$/);
+    if (!m) return null;
+    const a = m[1] ? Number(m[1]) : 1;
+    const b = part.includes("-") || part.includes("–") ? (m[2] ? Number(m[2]) : count) : a;
+    if (a < 1 || b > count || a > b) return null;
+    for (let p = a; p <= b; p++) out.push(p - 1);
+  }
+  return out.length ? out : null;
+}
+
+async function takePages(n: NoteCard): Promise<void> {
+  const count = n.pages ?? 0;
+  const text = prompt(`Pages of “${n.name}” to copy into a new note (1–${count}), e.g. 1-3, 7`);
+  if (!text) return;
+  const pages = parsePages(text, count);
+  if (!pages) {
+    toast(`no such pages: “${text}” (the note has ${count})`, 6000);
+    return;
+  }
+  toast("copying pages…", 0);
+  try {
+    await compose([{ note: n.id, pages }], `${n.name} (p. ${text.replace(/\s+/g, "")})`);
+    toast("made a new note from those pages");
+  } catch (e) {
+    toast(e instanceof Error ? e.message : "could not copy the pages", 6000);
+  }
+  await load();
+  await loadAccount();
+}
+
+interface Chapter {
+  title: string;
+  level: number;
+  page: number;
+  end: number;
+}
+
+/** One note per chapter, in a new folder named after the note. Uses the outermost bookmark level that has more
+ * than one chapter, and keeps pages before the first chapter as their own note. */
+async function splitByChapters(n: NoteCard): Promise<void> {
+  const r = await fetch(`/n/${n.id}/chapters`);
+  const all = r.ok ? ((await r.json()) as Chapter[]) : [];
+  const levels = [...new Set(all.map((c) => c.level))].sort((a, b) => a - b);
+  const level = levels.find((l) => all.filter((c) => c.level === l).length > 1);
+  if (level === undefined) {
+    toast("this note has no chapters to split by", 6000);
+    return;
+  }
+  const chapters = all.filter((c) => c.level === level);
+  const parts: [string, number[]][] = [];
+  const first = chapters[0]?.page ?? 0;
+  if (first > 0) parts.push(["Front matter", [...Array(first).keys()]]);
+  for (const c of chapters)
+    parts.push([c.title || "Untitled", Array.from({ length: c.end - c.page }, (_, i) => c.page + i)]);
+  if (!confirm(`Copy “${n.name}” into ${parts.length} notes, one per chapter, in a new folder?`)) return;
+  const folder = await newFolder(n.name, here);
+  if (!folder) {
+    toast("could not make the folder", 6000);
+    return;
+  }
+  let done = 0;
+  try {
+    // The library lists the newest note first, so the last chapter is made first and the first chapter last:
+    // the folder then reads in the book's order. The numbers keep that order clear once notes get edited.
+    const width = String(parts.length).length;
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const [title, pages] = parts[i] ?? ["", []];
+      toast(`splitting: ${done} of ${parts.length} done`, 0);
+      await compose([{ note: n.id, pages }], `${String(i + 1).padStart(width, "0")} ${title}`, folder);
+      done++;
+    }
+    toast(`split into ${done} notes`);
+  } catch (e) {
+    toast(`${e instanceof Error ? e.message : "split failed"} after ${done} of ${parts.length}`, 8000);
+  }
+  await load();
+  await loadAccount();
 }
 
 function renderCrumbs(): void {
@@ -191,7 +327,23 @@ function noteCard(n: NoteCard, showFolder: boolean): HTMLElement {
   const a = document.createElement("a");
   a.className = "card";
   a.href = `/n/${n.id}/`;
-  a.innerHTML = `<div class="thumb"></div><div class="meta"><div class="name"></div><div class="sub"></div></div>${MORE}`;
+  a.innerHTML = `<div class="thumb"></div><div class="meta"><div class="name"></div><div class="sub"></div></div>${MORE}<button class="pick" title="Select"></button>`;
+  const order = picked.indexOf(n.id);
+  if (order >= 0) {
+    a.classList.add("picked");
+    $(".pick", a).textContent = String(order + 1);
+  }
+  $<HTMLButtonElement>(".pick", a).onclick = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    pick(n.id);
+  };
+  a.addEventListener("click", (e) => {
+    // with a selection going, a click (or Ctrl/Shift+click at any time) adds or removes a card
+    if (!picked.length && !e.shiftKey && !e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    pick(n.id);
+  });
   $(".thumb", a).style.backgroundImage = `url(/api/notes/${n.id}/thumb.png)`;
   $(".name", a).textContent = n.name;
   a.title = n.name;
@@ -310,6 +462,9 @@ function noteMenu(btn: HTMLElement, n: NoteCard): void {
       },
     ],
     ["Move to…", () => moveMenu(btn, { kind: "note", id: n.id }, n.folder)],
+    ["Select", () => pick(n.id)],
+    ["New note from pages…", () => takePages(n)],
+    ["Split by chapters", () => splitByChapters(n)],
     [
       "Delete",
       async () => {
@@ -546,6 +701,28 @@ $("#newfolder").onclick = async () => {
   await load();
 };
 $("#q").oninput = render;
+$("#join").onclick = () => void join();
+$("#pickmove").onclick = (e) => {
+  e.stopPropagation();
+  const items: MenuItem[] = [["All notes (top level)", () => moveMany(null)]];
+  for (const [f, depth] of tree()) items.push([`${"\u2003".repeat(depth + 1)}${f.name}`, () => moveMany(f.id)]);
+  showMenu($("#pickmove"), items);
+};
+$("#pickclear").onclick = () => {
+  picked = [];
+  render();
+};
+addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && picked.length) {
+    picked = [];
+    render();
+  }
+});
+async function moveMany(folder: string | null): Promise<void> {
+  for (const id of picked) await post(`/api/notes/${id}/move`, JSON.stringify({ folder }));
+  picked = [];
+  await load();
+}
 $("#logout").onclick = () => void logout();
 const carriesFiles = (e: DragEvent): boolean => !!e.dataTransfer && [...e.dataTransfer.types].includes("Files");
 let depth = 0;

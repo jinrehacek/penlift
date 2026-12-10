@@ -738,3 +738,170 @@ def test_cache_purge_keeps_recent_files(tmp_path):
     assert not (tmp_path / "notes" / "a").exists()
     assert fresh.exists()
     assert (tmp_path / "notes").is_dir()
+
+
+def upload_pdf(client, tmp_path, name, pages):
+    pdf = tmp_path / f"{name}.pdf"
+    make_pdf(str(pdf), pages=pages)
+    r = client.post("/api/upload", pdf.read_bytes(), headers={"X-Filename": f"{name}.pdf"})
+    assert r.status == 200, r.data
+    return json.loads(r.data)["id"]
+
+
+def test_join_notes_keeps_ink_images_and_bookmarks(lib, note, tmp_path):
+    other = upload_pdf(lib, tmp_path, "Other", 3)
+    name = red_png(tmp_path / "data" / "notes" / note / "note.images")
+    ink = lib.json("GET", f"/n/{note}/ink")[1]["ink"]
+    stroke = {
+        "id": "s1",
+        "tool": "pen",
+        "color": "#000000",
+        "alpha": 1,
+        "width": 4,
+        "pts": [[10, 10, 0.5], [90, 90, 0.5]],
+    }
+    ink["pages"][1]["strokes"] = [stroke]
+    ink["pages"][1]["images"] = [
+        {"id": "i1", "file": name, "bbox": [100, 100, 400, 250]},
+        {"id": "i2", "file": "../../meta.json", "bbox": [0, 0, 50, 50]},
+    ]
+    assert lib.json("POST", f"/n/{note}/ink", ink) == (200, {"saved": True})
+    folder = lib.json("POST", "/api/folders", {"name": "Joined"})[1]["id"]
+
+    # the whole first note, then page 2 of the other, then the first note's page 2 again
+    parts = [{"note": note}, {"note": other, "pages": [1]}, {"note": note, "pages": [1]}]
+    status, body = lib.json("POST", "/api/compose", {"parts": parts, "name": "Both", "folder": folder})
+    assert status == 200, body
+    nid = body["id"]
+    listed = {n["id"]: n for n in lib.json("GET", "/api/notes")[1]}
+    assert (listed[nid]["name"], listed[nid]["folder"], listed[nid]["pages"]) == ("Both", folder, 4)
+    assert listed[nid]["strokes"] == 2
+    assert lib.get(f"/api/notes/{nid}/thumb.png").data.startswith(b"\x89PNG")
+
+    joined = lib.json("GET", f"/n/{nid}/ink")[1]
+    assert len(joined["meta"]["sizes"]) == 4
+    pages = joined["ink"]["pages"]
+    assert [len(p["strokes"]) for p in pages] == [0, 1, 0, 1]
+    assert pages[1]["strokes"][0]["pts"] == stroke["pts"]
+    assert pages[1]["strokes"][0]["id"] == "s1" and pages[3]["strokes"][0]["id"] != "s1"
+    # the image came along; the one whose name points outside the image folder didn't
+    assert [i["file"] for i in pages[1]["images"]] == [name]
+    assert pages[1]["images"][0]["id"] != pages[3]["images"][0]["id"]
+    assert lib.get(f"/n/{nid}/img/{name}").status == 200
+    assert sorted(os.listdir(tmp_path / "data" / "notes" / nid)) == [
+        "meta.json",
+        "note.bg.pdf",
+        "note.images",
+        "note.ink.json",
+        "thumb.png",
+    ]
+
+    chapters = lib.json("GET", f"/n/{nid}/chapters")[1]
+    assert [(c["path"], c["page"]) for c in chapters] == [
+        ("Lecture", 0),
+        ("Lecture / Chapter 1", 0),
+        ("Lecture / Chapter 2", 1),
+        ("Other", 2),
+        ("Other / Chapter 2", 2),
+        ("Lecture", 3),
+        ("Lecture / Chapter 2", 3),
+    ]
+    # the copied image counts against the quota with the background and the ink
+    import library
+
+    d = tmp_path / "data" / "notes" / nid
+    files = [d / "note.bg.pdf", d / "note.ink.json", d / "note.images" / name]
+    assert library.Library(str(tmp_path / "data")).note_bytes(nid, listed[nid]["source"]) == sum(
+        f.stat().st_size for f in files
+    )
+    # the originals are untouched
+    assert lib.json("GET", f"/n/{note}/ink")[1]["ink"] == ink
+    assert len(lib.json("GET", f"/n/{other}/ink")[1]["meta"]["sizes"]) == 3
+
+
+def test_take_pages_out_of_a_note(lib, note):
+    status, body = lib.json("POST", "/api/compose", {"parts": [{"note": note, "pages": [1]}], "name": ""})
+    assert status == 200, body
+    nid = body["id"]
+    listed = {n["id"]: n for n in lib.json("GET", "/api/notes")[1]}
+    assert (listed[nid]["name"], listed[nid]["pages"], listed[nid]["folder"]) == ("Lecture", 1, None)
+    assert [(c["title"], c["page"]) for c in lib.json("GET", f"/n/{nid}/chapters")[1]] == [("Chapter 2", 0)]
+
+
+def test_compose_refuses_bad_parts_and_other_users_notes(start, tmp_path, lib, note):
+    for parts in ([], [{"note": note, "pages": []}], [{"note": note, "pages": [2]}], [{"note": note, "pages": ["0"]}]):
+        assert lib.json("POST", "/api/compose", {"parts": parts})[0] == 400, parts
+    assert lib.json("POST", "/api/compose", {"parts": [{"note": "ffffffffffff"}]})[0] == 404
+    bob = start(data=str(tmp_path / "data"), test_username=f"bob-{uuid.uuid4().hex}")
+    assert bob.json("POST", "/api/compose", {"parts": [{"note": note}]})[0] == 404
+    theirs = bob.json("POST", "/api/folders", {"name": "Bob's"})[1]["id"]
+    assert lib.json("POST", "/api/compose", {"parts": [{"note": note}], "folder": theirs})[0] == 404
+    assert [n["id"] for n in lib.json("GET", "/api/notes")[1]] == [note]
+    assert sorted(os.listdir(tmp_path / "data" / "notes")) == [note]
+
+
+def test_composed_bookmarks_follow_the_new_page_order(lib, tmp_path):
+    # A on page 1; B on page 2 with B1 on page 3 under it; C on page 4
+    pdf = tmp_path / "Book.pdf"
+    make_pdf(str(pdf), pages=4)
+    with pikepdf.open(pdf, allow_overwriting_input=True) as doc:
+        with doc.open_outline() as ol:
+            b = pikepdf.OutlineItem("B", 1)
+            b.children.append(pikepdf.OutlineItem("B1", 2))
+            ol.root[:] = [pikepdf.OutlineItem("A", 0), b, pikepdf.OutlineItem("C", 3)]
+        doc.save(pdf)
+    r = lib.post("/api/upload", pdf.read_bytes(), headers={"X-Filename": "Book.pdf"})
+    book = json.loads(r.data)["id"]
+
+    def chapters(pages):
+        body = lib.json("POST", "/api/compose", {"parts": [{"note": book, "pages": pages}]})[1]
+        return [(c["path"], c["page"], c["end"]) for c in lib.json("GET", f"/n/{body['id']}/chapters")[1]]
+
+    # B's page is left out: B1 moves up a level instead of landing under A
+    assert chapters([0, 2]) == [("A", 0, 1), ("B1", 1, 2)]
+    # reordered pages: the bookmarks follow, so each chapter still covers its own pages
+    assert chapters([3, 0, 1, 2]) == [("C", 0, 1), ("A", 1, 2), ("B", 2, 4), ("B / B1", 3, 4)]
+    # B1 before its parent: it can't nest under a bookmark that comes after it
+    assert chapters([2, 1]) == [("B1", 0, 1), ("B", 1, 2)]
+
+
+def test_repeated_pages_keep_their_bookmarks(lib, note):
+    body = lib.json("POST", "/api/compose", {"parts": [{"note": note, "pages": [0, 1, 0, 1]}]})[1]
+    chapters = lib.json("GET", f"/n/{body['id']}/chapters")[1]
+    assert [(c["title"], c["page"], c["end"]) for c in chapters] == [
+        ("Chapter 1", 0, 1),
+        ("Chapter 2", 1, 2),
+        ("Chapter 1", 2, 3),
+        ("Chapter 2", 3, 4),
+    ]
+
+
+def test_joining_notes_with_different_snap_settings_restores_the_highlights(lib, note, tmp_path):
+    other = upload_pdf(lib, tmp_path, "Other", 1)
+    ink = lib.json("GET", f"/n/{note}/ink")[1]["ink"]
+    drawn = {"width": 30, "pts": [[10, 10, 0.5], [200, 14, 0.5]]}
+    band = {"id": "h", "tool": "highlighter", "color": "#ffff00", "alpha": 0.5, "width": 20}
+    ink["pages"][0]["strokes"] = [{**band, "pts": [[10, 12, 0.5], [200, 12, 0.5]], "snapped_from": drawn}]
+    ink["snap"] = "lines"
+    assert lib.json("POST", f"/n/{note}/ink", ink) == (200, {"saved": True})
+
+    alone = lib.json("POST", "/api/compose", {"parts": [{"note": note}]})[1]["id"]
+    kept = lib.json("GET", f"/n/{alone}/ink")[1]["ink"]
+    assert kept["snap"] == "lines" and "snapped_from" in kept["pages"][0]["strokes"][0]
+
+    mixed = lib.json("POST", "/api/compose", {"parts": [{"note": note}, {"note": other}]})[1]["id"]
+    joined = lib.json("GET", f"/n/{mixed}/ink")[1]["ink"]
+    assert "snap" not in joined
+    assert joined["pages"][0]["strokes"] == [{**band, **drawn}]
+
+
+def test_compose_caps_the_ink_it_builds(lib, note, monkeypatch):
+    import library
+
+    ink = lib.json("GET", f"/n/{note}/ink")[1]["ink"]
+    stroke = {"id": "s", "tool": "pen", "color": "#000000", "alpha": 1, "width": 4, "pts": [[1, 1, 0.5]] * 500}
+    ink["pages"][0]["strokes"] = [stroke]
+    assert lib.json("POST", f"/n/{note}/ink", ink) == (200, {"saved": True})
+    monkeypatch.setattr(library, "COMPOSE_INK_BYTES", 50_000)
+    assert lib.json("POST", "/api/compose", {"parts": [{"note": note, "pages": [0] * 3}]})[0] == 200
+    assert lib.json("POST", "/api/compose", {"parts": [{"note": note, "pages": [0] * 20}]})[0] == 400

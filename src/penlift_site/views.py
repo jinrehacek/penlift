@@ -262,6 +262,24 @@ def move(request, record):
     return json_response({"ok": True})
 
 
+@post_api
+@library_only
+def compose(request):
+    """A new note from pages of the user's notes: join several, or take pages out of one."""
+    lib, owner = library(request), request.user.pk
+    req = body_json(request)
+    folder = req.get("folder")
+    if folder is not None and lib.owned_folder(folder, owner) is None:
+        return not_found(error="no such folder")
+    quota = Quota.limit_for(owner) if accounts_on(request) else None
+    if quota is not None and lib.usage(owner) >= quota:
+        raise QuotaExceeded
+    nid = lib.compose(req["parts"], owner, req.get("name", ""), folder, quota)
+    if nid is None:
+        return not_found(error="no such note")
+    return json_response({"id": nid})
+
+
 # ---------------- folders ----------------
 @library_only
 def folders(request):
