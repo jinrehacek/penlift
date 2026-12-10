@@ -3,8 +3,8 @@
 // Home row: every key within reach of resting hands, one key per action, Shift for the bigger or reverse
 // version of the same key. The left hand edits: favorite pens on the number row, the tools on Q W E R T in
 // toolbar order, Z undo (Shift+Z redo), X delete, C chapters, D the dock. The right hand moves and looks:
-// h j k l like the arrow keys (Shift+H/L first and last page, Shift+J/K half a screen), I and O zoom in and
-// out, M steps through fit width, page and text, [ and ] go to the previous and next chapter.
+// h j k l like the arrow keys (Shift+H/L first and last page), - and = zoom out
+// and in, M steps through fit width, page and text, [ and ] go to the previous and next chapter.
 import { SETTINGS } from "./tools";
 import type { FitMode, Tool } from "./types";
 
@@ -69,7 +69,6 @@ export function keySheet(): Sheet {
             ["Previous or next page", "H L"],
             ["First or last page", "Shift+H Shift+L"],
             ["Scroll", "J K"],
-            ["Half a screen down or up", "Shift+J Shift+K"],
             ["Previous or next chapter", "[ ]"],
           ]
         : [
@@ -80,7 +79,7 @@ export function keySheet(): Sheet {
     [
       "View",
       [
-        ["Zoom in or out", home ? "I O or + −" : "+ −"],
+        ["Zoom out or in", "− ="],
         ...(home
           ? ([["Fit width, page, text in turn", "M"]] as [string, string][])
           : ([

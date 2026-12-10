@@ -256,6 +256,40 @@ $("#keysclose").onclick = () => $<HTMLDialogElement>("#keysdlg").close();
 $("#keysdlg").addEventListener("click", (e) => {
   if (e.target === e.currentTarget) (e.currentTarget as HTMLDialogElement).close(); // a click on the backdrop
 });
+// j and k scroll at a steady speed for as long as the key is held, and a tap at least GLIDE_MIN, the way
+// the browser scrolls for the arrow keys. A scrollBy per key press jumped, then jumped again on each repeat.
+const GLIDE_SPEED = 1100; // px per second, reached after GLIDE_RAMP ms; a tap moves gently, a hold speeds up
+const GLIDE_RAMP = 250;
+const GLIDE_MIN = 50;
+let glide: { dir: number; start: number; last: number; moved: number; held: boolean } | null = null;
+function glideStart(dir: number) {
+  if (glide && glide.dir === dir) {
+    glide.held = true;
+    return;
+  }
+  const first = !glide;
+  const now = performance.now();
+  glide = { dir, start: now, last: now, moved: 0, held: true };
+  if (first) requestAnimationFrame(glideStep);
+}
+function glideStep(now: number) {
+  const g = glide;
+  if (!g) return;
+  const speed = GLIDE_SPEED * Math.min(1, 0.3 + (0.7 * (now - g.start)) / GLIDE_RAMP);
+  const dy = (Math.max(0, Math.min(50, now - g.last)) / 1000) * speed;
+  g.last = now;
+  scrollBy(0, g.dir * dy);
+  g.moved += dy;
+  if (!g.held && g.moved >= GLIDE_MIN) glide = null;
+  else requestAnimationFrame(glideStep);
+}
+const glideStop = () => {
+  if (glide) glide.held = false;
+};
+addEventListener("keyup", (e) => {
+  if (e.key === "j" || e.key === "k" || e.key === "J" || e.key === "K") glideStop();
+});
+addEventListener("blur", glideStop);
 addEventListener("keydown", (e) => {
   if ((e.target as HTMLElement).tagName === "INPUT" || (e.target as HTMLElement).tagName === "SELECT") return;
   if (document.querySelector("dialog[open]")) return; // an open dialog takes the keys; Escape closes it
@@ -266,14 +300,12 @@ addEventListener("keydown", (e) => {
   const homeMove = home && !mod && k in HOME_ARROWS;
   if (homeMove) k = HOME_ARROWS[k];
   if (e.key === "?") showKeys();
-  else if (homeMove && e.shiftKey && !sel.ids.size) {
-    // Shift+H and Shift+L: first and last page; Shift+J and Shift+K: half a screen
+  else if (homeMove && e.shiftKey && !sel.ids.size && (k === "arrowleft" || k === "arrowright")) {
+    // Shift+H and Shift+L: first and last page
     e.preventDefault();
-    if (k === "arrowleft" || k === "arrowright") goToPage(k === "arrowleft" ? 0 : pages.length - 1);
-    else scrollBy(0, (k === "arrowdown" ? 1 : -1) * (innerHeight / 2));
+    goToPage(k === "arrowleft" ? 0 : pages.length - 1);
   } else if (home && !mod && k === "z") e.shiftKey ? swap(redoStack, undoStack) : swap(undoStack, redoStack);
   else if (home && !mod && k === "x") deleteSelection();
-  else if (home && !mod && (k === "i" || k === "o")) zoomStep(k === "i" ? 1 : -1);
   else if (home && !mod && k === "m") zoomTo(nextFit());
   else if (!mod && (e.key === "[" || e.key === "]")) goChapter(e.key === "]" ? 1 : -1);
   else if (mod && (k === "=" || k === "+")) {
@@ -323,9 +355,9 @@ addEventListener("keydown", (e) => {
     e.preventDefault();
     goPage(k === "arrowleft" || k === "pageup" ? -1 : 1);
   } else if (homeMove) {
-    // j and k: scroll like the arrow keys, which the browser does by itself
+    // j and k: glide like the browser's own arrow keys; the key's auto-repeat adds nothing
     e.preventDefault();
-    scrollBy(0, k === "arrowdown" ? 80 : -80);
+    if (!e.repeat) glideStart(k === "arrowdown" ? 1 : -1);
   } else if (!mod && toolForKey(k)) setTool(toolForKey(k)!);
   else if (!mod && k === "c") toggleToc();
   else if (!mod && k === "d") {

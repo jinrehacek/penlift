@@ -312,7 +312,7 @@ async function settings(): Promise<void> {
       <label class="check"><input type="radio" name="keys" value="standard"> Standard</label>
       <p class="small indent">Tools on their initials: V select, L lasso, P pen, H highlighter, E eraser. W, F and T fit width, page and text.</p>
       <label class="check"><input type="radio" name="keys" value="home"> Home row</label>
-      <p class="small indent">Every key within reach of resting hands, and Shift does more of the same. Left hand: tools on Q W E R T, Z undo, X delete. Right hand: H J K L move like the arrow keys, I and O zoom, M fits. Press ? in a note for the full list.</p>
+      <p class="small indent">Every key within reach of resting hands, and Shift does more of the same. Left hand: tools on Q W E R T, Z undo, X delete. Right hand: H J K L move like the arrow keys, − and = zoom, M fits. Press ? in a note for the full list.</p>
       <p id="msg" class="msg"></p>
     </form>
     <div class="actions"><a class="secondary" href="/">← Library</a><a class="secondary" href="/account" id="acct" hidden>Account</a></div>`);
