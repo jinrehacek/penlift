@@ -240,11 +240,13 @@ function dropTarget(el: HTMLElement, folder: string | null): void {
 }
 
 async function move(what: Dragged, folder: string | null): Promise<void> {
-  if (what.kind === "folder" && what.id === folder) return;
+  // The id may come from drag data, which another page can set: only a card of this library gets a request.
+  const id = what.kind === "note" ? NOTES.find((n) => n.id === what.id)?.id : folderById(what.id)?.id;
+  if (!id || (what.kind === "folder" && id === folder)) return;
   const r =
     what.kind === "note"
-      ? await post(`/api/notes/${what.id}/move`, JSON.stringify({ folder }))
-      : await post(`/api/folders/${what.id}/move`, JSON.stringify({ parent: folder }));
+      ? await post(`/api/notes/${id}/move`, JSON.stringify({ folder }))
+      : await post(`/api/folders/${id}/move`, JSON.stringify({ parent: folder }));
   if (!r.ok) toast(what.kind === "folder" ? "a folder can't go inside itself" : "move failed");
   await load();
 }

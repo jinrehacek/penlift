@@ -81,7 +81,7 @@ def hand_over(lib):
     from django.contrib.auth import get_user_model
     from django.db import transaction
 
-    from notes.models import Note, UserSettings
+    from notes.models import Folder, Note, UserSettings
     from penlift_site.middleware import IMPLICIT_USER
     from penlift_site.models import Instance
 
@@ -92,6 +92,7 @@ def hand_over(lib):
     implicit = get_user_model().objects.get(username=IMPLICIT_USER)
     with transaction.atomic():
         Note.objects.filter(owner=implicit).update(owner=admin)
+        Folder.objects.filter(owner=implicit).update(owner=admin)
         if not UserSettings.objects.filter(user=admin).exists():
             UserSettings.objects.filter(user=implicit).update(user=admin)
     instance = Instance.get()
