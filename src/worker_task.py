@@ -50,6 +50,64 @@ def import_note(note, output, ext, poppler, archive_limits):
         sys.exit(2)
 
 
+def compose(note, output, poppler):
+    """A new background PDF from pages of other notes' backgrounds, which the web app copied to parts/.
+    compose.json lists the segments in order: {"pdf": "parts/N.pdf", "pages": [0-based], "title": str}.
+    Bookmarks on kept pages come along. With more than one segment, each segment's bookmarks nest under one
+    named after its note."""
+    import pikepdf
+
+    import outline
+    import render
+
+    with (note / "compose.json").open() as f:
+        segments = json.load(f)["segments"]
+    out, sources, tree = pikepdf.new(), [], []
+    for segment in segments:
+        path = note / segment["pdf"]
+        src = pikepdf.open(path)
+        sources.append(src)  # pages copied from it need it open until the save
+        start = len(out.pages)
+        at = {}
+        for page in segment["pages"]:
+            at.setdefault(page, len(out.pages))
+            out.pages.append(src.pages[page])
+        marks = []
+        stack = []  # (level, item): the kept bookmarks a deeper one can nest under
+        for ch in outline.chapters(str(path)):
+            if ch["page"] not in at:
+                continue
+            target = at[ch["page"]]
+            box = [float(v) for v in out.pages[target].mediabox]
+            kw = {"top": box[3] - ch["y"] * (box[3] - box[1])} if ch["y"] is not None else {}
+            item = pikepdf.OutlineItem(ch["title"], target, "XYZ" if kw else None, **kw)
+            while stack and stack[-1][0] >= ch["level"]:
+                stack.pop()
+            (stack[-1][1].children if stack else marks).append(item)
+            stack.append((ch["level"], item))
+        if len(segments) > 1:
+            head = pikepdf.OutlineItem(segment["title"], start)
+            head.children.extend(marks)
+            marks = [head]
+        tree.extend(marks)
+    with out.open_outline() as ol:
+        ol.root.extend(tree)
+    out.save(output / "note.bg.pdf")
+    for src in sources:
+        src.close()
+    ink = str(note / "note.ink.json")
+    render.main(ink, output / "thumb.pdf", [0], background=str(output / "note.bg.pdf"))
+    thumb = [poppler, "-png", "-singlefile", "-scale-to", "360", output / "thumb.pdf", output / "thumb"]
+    subprocess.run(thumb, check=True)
+    pages = ink_pages(ink)
+    return {"pages": len(pages), "strokes": sum(len(p["strokes"]) for p in pages)}
+
+
+def ink_pages(path):
+    with open(path) as f:
+        return json.load(f)["pages"]
+
+
 def perform(op, note, output, args, poppler, archive_limits):
     bg = str(note / "note.bg.pdf")
     if op == "page":
@@ -66,6 +124,13 @@ def perform(op, note, output, args, poppler, archive_limits):
             return [[float(v) for v in page.mediabox] for page in pdf.pages]
     if op == "import":
         return import_note(note, output, args["ext"], poppler["pdftocairo"], archive_limits)
+    if op == "compose":
+        import pikepdf
+
+        try:
+            return compose(note, output, poppler["pdftocairo"])
+        except (pikepdf.PdfError, ValueError, KeyError, IndexError, TypeError):
+            sys.exit(2)
 
     import outline
 

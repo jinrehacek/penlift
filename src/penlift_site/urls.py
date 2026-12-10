@@ -29,6 +29,7 @@ urlpatterns = [
     path("api/settings", views.settings),
     path("api/upload", views.upload),
     path("api/folders", views.folders),
+    path("api/compose", views.compose),
     re_path(r"^api/folders/(?P<fid>[A-Za-z0-9_-]+)/(?P<action>rename|move|delete)$", views.folder_action),
     re_path(r"^api/notes/(?P<nid>[A-Za-z0-9_-]+)/thumb\.png$", views.thumb),
     re_path(r"^api/notes/(?P<nid>[A-Za-z0-9_-]+)/rename$", views.rename),

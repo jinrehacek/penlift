@@ -30,6 +30,12 @@ Drop `.sdocx` exports (or any PDF) onto the page to add them. Handwritten notes 
 
 Folders hold notes and other folders. Drop a whole folder of `.sdocx` and PDF files, or pick one under Upload → Folder, and the library recreates its folders with the notes inside, skipping other files. A dropped folder whose name matches one already in the open folder adds to it. Drag a card onto a folder or onto the path above the cards to move it. Deleting a folder moves what it held up one level.
 
+New notes can be made from pages of others, and the originals stay as they were. Ink, images and bookmarks come along:
+
+- **Join.** Select notes with the circle on each card (or Ctrl+click), in the order you want, then press Join. Each note's bookmarks nest under one named after it.
+- **New note from pages.** The card menu takes a page list such as `1-3, 7, 10-` and copies those pages into a new note.
+- **Split by chapters.** The card menu copies each chapter into its own note, in a new folder named after the note. It uses the outermost bookmark level with more than one chapter.
+
 It is a PWA: on `localhost` or over HTTPS, Chrome and Edge offer "Install app", which opens it in its own window.
 
 ### Self-hosting with Docker

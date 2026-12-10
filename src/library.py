@@ -10,6 +10,7 @@ Library layout (DIR, default ~/.local/share/penlift):
 """
 
 import contextlib
+import copy
 import hashlib
 import json
 import math
@@ -47,6 +48,8 @@ class QuotaExceeded(Exception):
 
 ID = re.compile(r"[A-Za-z0-9_-]{12}")
 NAME_MAX = 200
+COMPOSE_PARTS = 100  # notes in one join
+COMPOSE_PAGES = 10_000  # pages in one composed note
 
 STORED = ("note.ink.json", "note.ink.json.orig")  # plus the uploaded source.*: what counts against a quota
 
@@ -147,6 +150,39 @@ def copy_images(output, folder):
     os.makedirs(folder, exist_ok=True)  # even empty: a note's note.images/ marks that its images move
     for path in found:
         shutil.copyfile(path, os.path.join(folder, path.name))
+
+
+def _fresh_ids(page, seen, images_in, images_out):
+    """A page copied into a composed note. Stroke and image ids that an earlier page already used get new ones,
+    since the same page can come twice. Images are copied from the source note's image folder; one whose name
+    the ink can't vouch for is left out, as the ink is whatever the browser last saved."""
+    page["strokes"] = [st for st in page["strokes"] if isinstance(st, dict)]
+    for stroke in page["strokes"]:
+        if stroke.get("id") in seen:
+            stroke["id"] = str(uuid.uuid4())
+        seen.add(stroke.get("id"))
+    kept = []
+    base = os.path.realpath(images_in)
+    images = page.get("images")
+    for image in images if isinstance(images, list) else []:
+        if not isinstance(image, dict):
+            continue
+        path = inkmod.image_path(base, image.get("file"))
+        if path is None:
+            continue
+        path = os.path.realpath(path)
+        if os.path.dirname(path) != base or not os.path.isfile(path):
+            continue
+        target = os.path.join(images_out, os.path.basename(path))
+        if not os.path.exists(target):
+            shutil.copyfile(path, target)
+        if image.get("id") in seen:
+            image["id"] = str(uuid.uuid4())
+        seen.add(image.get("id"))
+        kept.append(image)
+    if kept or "images" in page:
+        page["images"] = kept
+    return page
 
 
 def folder_name(name, default="Folder"):
@@ -320,6 +356,78 @@ class Library:
             # Claim the ID before startup adoption can see the metadata file.
             with transaction.atomic():
                 # checked again here: the folder may have been deleted while the worker decoded the file
+                record.folder = self.owned_folder(folder, owner_id) if folder else None
+                record.save(force_insert=True)
+                self.write_meta(record)
+        except Exception:
+            shutil.rmtree(d, ignore_errors=True)
+            raise
+        return nid
+
+    def compose(self, parts, owner_id, name, folder=None, quota=None):
+        """A new note from pages of the owner's notes, in order: parts is [{"note": id, "pages": [0-based] or
+        None for all}]. Joining notes, taking some pages out of one, or both. The originals don't change.
+        Returns the new note's id, or None if a part's note is not the owner's."""
+        if self.worker is None:
+            raise RuntimeError("single-note mode has no library folder")
+        if not isinstance(parts, list) or not 0 < len(parts) <= COMPOSE_PARTS:
+            raise ValueError("between 1 and %d parts" % COMPOSE_PARTS)
+        segments = []
+        for part in parts:
+            note = self.get(part["note"], owner_id)
+            if note is None:
+                return None
+            count = len(note.sizes)  # the background's pages: the ink the browser saved may have fewer or more
+            pages = part.get("pages")
+            if pages is None:
+                pages = list(range(count))
+            if not isinstance(pages, list) or not pages:
+                raise ValueError("a part needs pages")
+            if not all(type(p) is int and 0 <= p < count for p in pages):
+                raise ValueError("no such page")
+            segments.append((note, pages))
+        if sum(len(pages) for _, pages in segments) > COMPOSE_PAGES:
+            raise ValueError("too many pages")
+        name = folder_name(name, segments[0][0].name)
+
+        nid = uuid.uuid4().hex[:12]
+        d = self.note_dir(nid)
+        os.makedirs(os.path.join(d, "parts"))
+        try:
+            plan, copied, pages_out, seen = [], {}, [], set()
+            images_out = os.path.join(d, "note.images")
+            os.makedirs(images_out)
+            first = {}
+            for note, pages in segments:
+                if note.id not in copied:  # the worker reads only the new note's folder, so the parts go there
+                    copied[note.id] = "parts/%d.pdf" % len(copied)
+                    shutil.copyfile(note.bg, os.path.join(d, copied[note.id]))
+                plan.append({"pdf": copied[note.id], "pages": pages, "title": note.name})
+                ink = inkmod.load(note.path)
+                first = first or ink
+                if ink.get("page_w") != inkmod.PAGE_W:
+                    raise ValueError("notes of another page width")
+                for p in pages:
+                    page = copy.deepcopy(ink["pages"][p]) if p < len(ink["pages"]) else None
+                    if not isinstance(page, dict) or not isinstance(page.get("strokes"), list):
+                        page = {"strokes": []}
+                    pages_out.append(_fresh_ids(page, seen, note.images, images_out))
+            ink = {k: v for k, v in first.items() if k not in ("background", "pages")}
+            ink.update(background="note.bg.pdf", pages=pages_out)
+            inkmod.save(ink, os.path.join(d, "note.ink.json"))
+            with open(os.path.join(d, "compose.json"), "w") as f:
+                json.dump({"segments": plan}, f)
+            with self.worker.task("compose", nid) as output:
+                info = read_result(output)
+                for artifact in ("note.bg.pdf", "thumb.png"):
+                    shutil.copyfile(output / artifact, os.path.join(d, artifact))
+            shutil.rmtree(os.path.join(d, "parts"))
+            os.remove(os.path.join(d, "compose.json"))
+            if quota is not None and self.usage(owner_id) + self.note_bytes(nid, "note.bg.pdf") > quota:
+                raise QuotaExceeded
+            record = NoteRecord(id=nid, owner_id=owner_id, name=name, created=time.time(), source="note.bg.pdf")
+            record.info = info
+            with transaction.atomic():
                 record.folder = self.owned_folder(folder, owner_id) if folder else None
                 record.save(force_insert=True)
                 self.write_meta(record)
