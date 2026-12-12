@@ -24,6 +24,8 @@
   --chip: light-dark(#ffffffe6, #121419d9);
   --chip-text: light-dark(#253049, #f1f3f8);
   --chip-line: light-dark(#0e1a3d33, #ffffff40);
+  --ring: light-dark(#0e1a3d4d, #ffffff8c);
+  --ring-strong: light-dark(#253049, #ffffff);
   --paper: light-dark(#ffffff, #2a2e37);
   --paper-shadow: 0 1px 2px light-dark(#10192a24, #0000008c), 0 3px 10px light-dark(#10192a14, #00000066);
   --shadow: 0 12px 32px light-dark(#0f1a3a26, #000000b3), 0 2px 6px light-dark(#0f1a3a14, #00000080);
@@ -102,6 +104,7 @@ h2 {font-weight:650;font-size:15px}
 .pick span {display:grid;place-items:center;width:18px;height:18px;border:1.5px solid var(--muted);border-radius:5px;transition:border-color .12s,background-color .12s}
 .pick[aria-pressed=true] span {background:var(--brand);border-color:var(--brand);color:white}
 .pick svg {width:13px;height:13px;stroke-width:3}
+.pick:not([aria-pressed=true]) svg {opacity:0}
 .pick:hover:enabled {background:transparent}
 .pick:hover span {border-color:var(--accent)}
 .moving,.moving-selection .chosen {opacity:.4;cursor:grabbing}
@@ -126,7 +129,12 @@ h2 {font-weight:650;font-size:15px}
 .tiles .thumb {transition:filter .15s}
 .tiles .chosen .paper {box-shadow:0 0 0 2.5px var(--accent),var(--paper-shadow)}
 .tiles .chosen .paper::after {background:color-mix(in srgb,var(--brand) 16%,#0000)}
-.gallery .folder-icon {width:96px;height:86px;margin:8px 0 2px}
+.folders.gallery {grid-template-columns:repeat(auto-fill,128px);gap:6px}
+.folders.gallery .entry {padding:8px 6px 10px}
+.folders.gallery a {gap:6px}
+.gallery .folder-icon {width:96px;height:86px}
+.folders.gallery .pick,.folders.gallery .more {display:none}
+.folders.gallery .entry.chosen {box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 55%,#0000)}
 .tiles .entry-name,.gallery .entry-name {width:100%;line-height:1.35}
 .tiles .kind,.tiles time {display:none}
 .tiles .pick,.gallery .pick,.tiles .more,.gallery .more {position:absolute;top:14px;z-index:1;width:36px;height:36px;min-height:0;border-radius:50%;background:transparent}
@@ -146,10 +154,10 @@ h2 {font-weight:650;font-size:15px}
  .tiles .entry:hover,.gallery .entry:hover {background:var(--hover)}
  .tiles .entry:hover .paper {box-shadow:var(--paper-shadow),0 10px 26px light-dark(#131c3426,#00000080)}
  .tiles .entry:hover .paper::after {background:linear-gradient(#00000038,#0000 34%)}
- /* hovering the select circle, or any note while picking, previews what selecting it looks like */
- .tiles .entry:has(.pick:hover) .thumb,.picking .tiles .entry:not(.chosen):hover .thumb {filter:blur(1.5px)}
- .tiles .entry:has(.pick:hover) .paper::after,.picking .tiles .entry:not(.chosen):hover .paper::after {background:color-mix(in srgb,var(--brand) 26%,#0000)}
- .gallery .folder:hover .folder-icon {filter:drop-shadow(0 6px 10px light-dark(#17294b33,#000000a6)) brightness(1.04)}
+ /* hovering the select circle, or any note while picking, previews the ring a selected note gets */
+ .tiles .entry:has(.pick:hover):not(.chosen) .paper,.picking .tiles .entry:not(.chosen):hover .paper {box-shadow:0 0 0 2.5px var(--ring),var(--paper-shadow),0 10px 26px light-dark(#131c3426,#00000080)}
+ .tiles .entry:not(.chosen) .pick:hover span,.picking .tiles .entry:not(.chosen):hover .pick span {border-color:var(--ring-strong);color:var(--ring-strong)}
+ .tiles .entry:not(.chosen) .pick:hover svg,.picking .tiles .entry:not(.chosen):hover .pick svg {opacity:.8}
  main:not(.picking) .entry:not(:hover,:focus-within) .pick,
  .tiles .entry:not(:hover,:focus-within) .more,
  .gallery .entry:not(:hover,:focus-within) .more {opacity:0}
@@ -221,13 +229,12 @@ h2 {font-weight:650;font-size:15px}
 .drag-ghost span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .drag-ghost .thumb {width:30px;height:39px;border-radius:3px}
 .drag-ghost .folder-icon {width:34px;height:31px}
-.drag-card {width:96px;isolation:isolate}
-.drag-card .thumb {width:96px;height:auto;aspect-ratio:37 / 50;border-radius:7px;background:white;box-shadow:0 14px 34px light-dark(#0f1a3a40,#000000c0),0 2px 6px light-dark(#0f1a3a26,#00000080)}
+.drag-card {width:96px;isolation:isolate;opacity:.95}
+.drag-card .layer {position:absolute;inset:0 0 auto;transform-origin:50% 100%}
+.drag-card .layer:first-child {position:relative}
+.drag-card .thumb {width:96px;height:auto;aspect-ratio:37 / 50;object-fit:cover;object-position:top;border-radius:7px;background:white;box-shadow:0 14px 34px light-dark(#0f1a3a40,#000000c0),0 2px 6px light-dark(#0f1a3a26,#00000080)}
 .drag-card .folder-icon {width:96px;height:86px;filter:drop-shadow(0 12px 18px light-dark(#0f1a3a40,#000000b0))}
-.drag-card.stack::before,.drag-card.stack::after {content:"";position:absolute;inset:0 0 auto;aspect-ratio:37 / 50;border-radius:7px;background:light-dark(#f4f5f8,#d9dce3);box-shadow:var(--paper-shadow);z-index:-1}
-.drag-card.stack::before {transform:translate(6px,6px)}
-.drag-card.stack::after {transform:translate(12px,12px);z-index:-2;opacity:.8}
-.drag-card span {position:absolute;top:-9px;right:-9px;display:grid;place-items:center;min-width:24px;height:24px;padding:0 7px;border-radius:12px;background:var(--brand);color:white;font-size:12px;font-weight:700;box-shadow:0 0 0 2px var(--canvas)}
+.drag-card > span {position:absolute;z-index:4;top:-9px;right:-9px;display:grid;place-items:center;min-width:24px;height:24px;padding:0 7px;border-radius:12px;background:var(--brand);color:white;font-size:12px;font-weight:700;box-shadow:0 0 0 2px var(--canvas)}
 
 @media (pointer:coarse) {
  button,.icon {min-height:44px}
@@ -253,4 +260,5 @@ h2 {font-weight:650;font-size:15px}
  .tiles,.gallery {grid-template-columns:repeat(auto-fill,minmax(min(140px,100%),1fr));gap:4px 8px}
  .tiles .entry,.gallery .entry {padding:8px 8px 10px}
  .gallery .folder-icon {width:72px;height:64px}
+ .folders.gallery {grid-template-columns:repeat(auto-fill,104px)}
 }

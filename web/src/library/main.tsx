@@ -49,14 +49,24 @@ import {
 
 const locationFolder = () => new URLSearchParams(location.search).get("folder");
 const folderUrl = (id: Destination) => (id ? `/?folder=${encodeURIComponent(id)}` : "/");
-/** What follows the pointer while notes or folders are moved. The gallery shows the thumbnail itself, stacked
- * when there are several; the list shows a small label. */
+const artOf = (id: string) => document.querySelector(`[data-pick="${CSS.escape(id)}"] :is(.thumb, .folder-icon)`);
+/** What follows the pointer while notes or folders are moved. The gallery stacks the moved items' own art, one
+ * layer per item up to three, with the grabbed one on top; the list shows a small label. */
 function dragGhost(source: HTMLElement, items: Entry[], grid: boolean) {
   const ghost = document.createElement("div");
   const art = source.querySelector(".thumb, .folder-icon")?.cloneNode(true);
   if (grid) {
-    ghost.className = items.length > 1 ? "drag-card stack" : "drag-card";
-    if (art) ghost.append(art);
+    ghost.className = "drag-card";
+    const grabbed = source.closest<HTMLElement>("[data-pick]")?.dataset.pick;
+    const ids = [grabbed, ...items.map((i) => i.id).filter((id) => id !== grabbed)].slice(0, 3);
+    ids.forEach((id, i) => {
+      const layer = document.createElement("div");
+      layer.className = "layer";
+      layer.style.cssText = `z-index:${3 - i};transform:translate(${i * 7}px,${i * 7}px) rotate(${i * 2.5}deg)`;
+      const copy = id ? artOf(id)?.cloneNode(true) : undefined;
+      if (copy) layer.append(copy);
+      ghost.append(layer);
+    });
     if (items.length > 1) {
       const count = document.createElement("span");
       count.textContent = String(items.length);
@@ -327,6 +337,13 @@ function App() {
     let ghost: HTMLElement | null = null;
     let frame = 0;
     let last = e.nativeEvent;
+    // In the gallery the card sits under the pointer where it was grabbed, as if it were picked up.
+    const held = source.querySelector(".paper, .folder-icon")?.getBoundingClientRect();
+    const at = (v: number, lo = 0, size = 1) => Math.min(1, Math.max(0, (v - lo) / size));
+    const grab =
+      grid && held
+        ? [at(x, held.left, held.width) * 96, (at(y, held.top, held.height) * 96 * held.height) / held.width]
+        : [-14, -12];
     function track() {
       const { clientX, clientY } = last;
       const next = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>("[data-destination]") ?? null;
@@ -347,7 +364,7 @@ function App() {
       source.classList.add("moving");
       if (items.length > 1) document.body.classList.add("moving-selection");
       ghost ??= dragGhost(source, items, grid);
-      ghost.style.transform = `translate(${ev.clientX + 14}px, ${ev.clientY + 12}px)`;
+      ghost.style.transform = `translate(${ev.clientX - (grab[0] ?? 0)}px, ${ev.clientY - (grab[1] ?? 0)}px)`;
       last = ev;
       cancelAnimationFrame(frame);
       track();
@@ -476,7 +493,9 @@ function App() {
             aria-pressed={checked}
             onClick={(e) => toggle(item.id, e.shiftKey)}
           >
-            <span>{checked && <Check />}</span>
+            <span>
+              <Check />
+            </span>
           </button>
           <a
             href={href}
@@ -493,13 +512,13 @@ function App() {
                 e.preventDefault();
                 return;
               }
-              // while picking, a click on a note toggles it; a folder still opens
-              if (e.shiftKey || (note && (e.ctrlKey || e.metaKey || picked.length))) {
+              // Ctrl, Cmd or Shift select; while picking, a plain click on a note toggles it and a folder still opens
+              if (e.shiftKey || e.ctrlKey || e.metaKey || (note && picked.length)) {
                 e.preventDefault();
                 toggle(item.id, e.shiftKey);
                 return;
               }
-              if (!note && !e.metaKey && !e.ctrlKey) {
+              if (!note) {
                 e.preventDefault();
                 go(item.id);
               }
