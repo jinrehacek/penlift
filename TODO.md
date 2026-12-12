@@ -1,0 +1,65 @@
+# Penlift
+
+Help people get their handwriting out of Samsung Notes, study it on the web and take edits back to the tablet. Keep clean PDF export easy to find. Desktop comes first, including keyboard, mouse and Wacom. Support the Galaxy Tab with S Pen in the browser. Keep the main editor, toolbar and chapter outline familiar.
+
+## Phase 1 · Library and export
+
+The acceptance test is a semester of eleven separate lectures. Select them, fix their order and download one PDF. Opening a chapter should land on the first page of that lecture.
+
+- [x] Import PDF and Samsung Notes files and nested folders together. Show the destination, progress, skipped files and failures.
+- [x] Offer gallery and list views. Support search, box selection, Shift ranges, Ctrl or Cmd toggles, keyboard selection, right-click, long press and visible menus.
+- [x] Move notes into folders by dragging or choosing a destination. Preview page ranges and chapter splits.
+- [x] Sort Lecture 2 before Lecture 10. Let readers reorder the chapters, then download a PDF or create an editable Penlift note without changing the originals.
+- [x] Verify eleven lectures and all eleven bookmark destinations with Firefox and Chromium.
+- [ ] Repeat on the Galaxy Tab with real lecture files. Check images, pressure, grid paper, highlights, chapter jumps and the original notes.
+
+The library uses React, Radix menus and dialogs, and Tailwind. Keep the editor independent so a pen movement never needs to update the library. Use custom controls where the defaults get in the way.
+
+## Phase 2 · Reading and handwriting
+
+Keep Poppler on the server for now. Compare it with PDF.js using range requests in Firefox, Zen and Chromium. Measure time to first readable page, chapter jumps, CPU, peak memory and bytes transferred. Keep Penlift in charge of ink and exports whichever renderer wins.
+
+### Samsung Notes write-back
+
+On 2026-12-12 the VIOLET experiment changed 17 green strokes to purple in a 57-stroke note. The first import showed a purple thumbnail and green ink in the editor. The file still contained a green raster copy of the pen layer. A second copy omitted that image and its media entry, changed the internal title and retained the Samsung footer. The user confirmed the purple strokes were editable on a Galaxy Tab S9 FE. This was a manual experiment on one note. Penlift has no general native export command yet.
+
+- [ ] Reproduce the experiment with a disposable fixture. Vary the title and cached image independently. Preserve unrelated media, pressure, timing and the trailing SDK footer. Test save, reopen and re-export on the tablet.
+- [ ] Add one new stroke to an existing note. Verify that Samsung's lasso and eraser treat it as an individual stroke. Then try a blank notebook and a second page.
+- [ ] Render square grid paper in Penlift. The sample uses template 4. Compare spacing, margins and color with the tablet and Samsung's PDF.
+- [ ] Test a lecture with a PDF background, pasted images, formulas and highlights. Distinguish cached ink images from user content. Check that the download keeps the .sdocx extension on Android.
+- [ ] On repeat import, offer a new copy or an explicit replacement. Explain which edits replacement would discard. Leave automatic merging undecided.
+
+### Handwriting, reading and navigation
+
+- [ ] Reproduce the severe S Pen stalls in Brave on the Galaxy Tab. Test Wacom separately. Compare fast circles and small letters against Excalidraw and Krita. Measure stalls separately from jagged curves.
+- [ ] Replay identical samples through live preview, finished ink and PDF export. Keep the shape stable on pen lift and allow subtle pressure variation. Preserve imported Samsung pen styles.
+- [ ] Fix editor touch gestures, portrait toolbar wrapping and phone layouts. Keep occasional actions out of the main toolbar.
+- [ ] Test search, text selection, copy, fit modes and resuming a document on 300 to 500 page textbooks and a roughly 1,000 page, 300 MB book. Measure first readable page, jumps, CPU and memory. Check upload and storage limits.
+- [ ] Open PDFs directly. Default to keeping study material in the library and allow temporary viewing.
+
+## Agents, transcription and math
+
+- [ ] Let an agent list notes, read a page with its handwriting and images, and search across notes without manual screenshots. Respect account ownership.
+- [ ] Transcribe handwriting and images to searchable text. Keep a link to the original page and region so readers can check and correct the transcription.
+- [ ] Turn selected handwritten math into a typeset equation on the page. Preview and correct the LaTeX, insert a movable image and keep the original ink recoverable.
+- [ ] Offer inline calculation separately. Writing `2 + 5 =` should suggest `7` beside it. Let the writer accept, correct or dismiss it.
+- [ ] Have an agent annotate a copy or create a revision sheet from a lecture. Export to PDF and, once new strokes work, editable Samsung Notes.
+
+## Free hosted service
+
+Keep the 500 MB default for registered users. Track server work in the [multi-user plan](docs/design/multi-user.md).
+
+- [ ] Test SQLite to Postgres migration with folders, settings and ownership. Verify first-admin adoption on a fresh install.
+- [ ] Complete the operator privacy notice, account deletion and retention rules before public signup. Settings already includes privacy information and a personal ZIP download.
+- [ ] Allow temporary guest conversion with strict rate limits, bounded concurrency and cleanup. Verify signed-in users can still work under load.
+- [ ] Track backup, restore testing and automated updates separately in infrastructure planning.
+
+## Ideas to revisit
+
+- Profile stroke geometry, lasso selection and rendering before moving any of them to Rust or WebAssembly. Test local decoding if offline work needs it.
+- Compare Concepts and Excalidraw stroke and layer formats. Try a small editable drawing before committing to conversion.
+
+- Tabs with independent reading positions and side-by-side documents. Browser tabs cover the immediate need.
+- Offline reading for selected notes after launch. Start with one device and a visible storage budget.
+- Syncthing pickup from a shared export folder, optional external libraries for self-hosters and Concepts interoperability.
+- Contribute reusable decoder or writer improvements upstream when a concrete overlap comes up.

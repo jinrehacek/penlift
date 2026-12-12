@@ -122,7 +122,7 @@ jobs:
       - name: Server tests on Postgres
         env:
           PENLIFT_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/penlift
-        run: uv run --no-sync pytest tests/test_server.py tests/test_accounts.py
+        run: uv run --no-sync pytest tests/test_server.py tests/test_accounts.py tests/test_library_workflows.py
       - name: Coverage summary
         if: always()
         run: |
@@ -147,6 +147,7 @@ jobs:
       - run: npx biome ci --reporter=github web/src
       - run: npm run types
       - run: npm run build
+      - run: npm audit --audit-level=high
 
   audit:
     needs: changes
@@ -187,3 +188,7 @@ jobs:
           code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8765/)
           docker logs penlift
           test "$code" = 200
+          # / answers even without the bundles, so check the built frontend made it into the image
+          for f in library.js library.css editor.js account.js; do
+            curl -sf -o /dev/null "http://127.0.0.1:8765/static/$f" || { echo "missing /static/$f"; exit 1; }
+          done

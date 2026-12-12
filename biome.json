@@ -10,6 +10,12 @@
       "suspicious": { "noExplicitAny": "error" }
     }
   },
+  "overrides": [
+    {
+      "includes": ["web/src/editor/**/*.ts"],
+      "linter": { "rules": { "correctness": { "useHookAtTopLevel": "off", "noComponentHookFactories": "off" } } }
+    }
+  ],
   "javascript": { "formatter": { "quoteStyle": "double" } },
   "assist": { "enabled": true, "actions": { "source": { "organizeImports": "on" } } }
 }

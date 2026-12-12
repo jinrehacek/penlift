@@ -369,10 +369,10 @@ class Library:
             raise
         return nid
 
-    def compose(self, parts, owner_id, name, folder=None, quota=None):
+    def compose(self, parts, owner_id, name, folder=None, quota=None, *, download=False):
         """A new note from pages of the owner's notes, in order: parts is [{"note": id, "pages": [0-based] or
         None for all}]. Joining notes, taking some pages out of one, or both. The originals don't change.
-        Returns the new note's id, or None if a part's note is not the owner's."""
+        Returns a note id, an open PDF for a one-off download, or None for an unowned source."""
         if self.worker is None:
             raise RuntimeError("single-note mode has no library folder")
         if not isinstance(parts, list) or not 0 < len(parts) <= COMPOSE_PARTS:
@@ -398,6 +398,7 @@ class Library:
         nid = uuid.uuid4().hex[:12]
         d = self.note_dir(nid)
         os.makedirs(os.path.join(d, "parts"))
+        published = False
         try:
             plan, copied, pages_out, seen = [], {}, [], set()
             images_out = os.path.join(d, "note.images")
@@ -443,15 +444,22 @@ class Library:
             os.remove(os.path.join(d, "compose.json"))
             if quota is not None and self.usage(owner_id) + self.note_bytes(nid, COMPOSED) > quota:
                 raise QuotaExceeded
+            if download:
+                # The worker needs the temporary note, but the library should never list or adopt it.
+                # On Linux the open descriptor remains readable after both job directories are removed.
+                marker = bool(self.settings(owner_id).get("markerHidesPaper", True))
+                with self.worker.task("export", nid, chapter=None, marker=marker) as output:
+                    return (output / "export.pdf").open("rb")
             record = NoteRecord(id=nid, owner_id=owner_id, name=name, created=time.time(), source=COMPOSED)
             record.info = info
             with transaction.atomic():
                 record.folder = self.owned_folder(folder, owner_id) if folder else None
                 record.save(force_insert=True)
                 self.write_meta(record)
-        except Exception:
-            shutil.rmtree(d, ignore_errors=True)
-            raise
+            published = True
+        finally:
+            if not published:
+                shutil.rmtree(d, ignore_errors=True)
         return nid
 
     def lift_images(self, nid):
