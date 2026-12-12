@@ -219,7 +219,12 @@ def test_admin_takes_over_single_user_notes(start_both, tmp_path):
         assert [(n["id"], n["folder"]) for n in c.json("GET", "/api/notes")[1]] == [(nid, folder)]
         assert [f["id"] for f in c.json("GET", "/api/folders")[1]] == [folder]  # the folders come along
         assert c.json("GET", "/api/settings") == (200, {"pens": "mine"})
-        assert c.json("GET", "/api/account")[1]["user"] == {"email": "admin@example.com", "admin": True}
+        assert c.json("GET", "/api/account")[1]["user"] == {
+            "email": "admin@example.com",
+            "admin": True,
+            "password": True,
+            "providers": [],
+        }
         assert c.get("/admin/").status == 200
         with pytest.raises(ValueError):
             server.create_admin("admin@example.com", PASSWORD)
@@ -259,7 +264,7 @@ def test_admin_uses_the_login_page(accounts):
 def test_accounts_off_hides_account_routes(start_both, tmp_path):
     c = start_both(str(tmp_path / "data"), accounts=False)
     assert c.json("GET", "/api/account") == (200, {"accounts": False})
-    for path in ("/login", "/signup", "/account", "/admin/", f"{API}/auth/session"):
+    for path in ("/login", "/signup", "/account", "/admin/", f"{API}/auth/session", "/accounts/google/login/callback/"):
         assert c.get(path).status == 404, path
     r = c.get("/settings")  # settings belong to the implicit user then
     assert (r.status, r.headers["Content-Type"]) == (200, "text/html; charset=utf-8")
@@ -278,3 +283,119 @@ def start_both(tmp_path, monkeypatch, listen, settings_override):  # noqa: F811
         return c
 
     return go
+
+
+# ---------------- Continue with Google ----------------
+@pytest.fixture
+def google(monkeypatch):
+    """A Google OAuth client in the settings, and Google's side of the code exchange answered with `who`."""
+    from allauth.socialaccount.providers.google.views import GoogleOAuth2Adapter
+    from allauth.socialaccount.providers.oauth2.client import OAuth2Client
+    from django.conf import settings
+
+    providers = {**settings.SOCIALACCOUNT_PROVIDERS}
+    providers["google"] = {**providers["google"], "APPS": [{"client_id": "test-client", "secret": "test-secret"}]}
+    monkeypatch.setattr(settings, "SOCIALACCOUNT_PROVIDERS", providers)
+    who = {}
+    monkeypatch.setattr(OAuth2Client, "get_access_token", lambda *a, **kw: {"access_token": "a", "id_token": "t"})
+    monkeypatch.setattr(GoogleOAuth2Adapter, "_decode_id_token", lambda self, app, token: dict(who))
+    return who
+
+
+def google_login(c, who, email, sub="1001", verified=True):
+    """Clicks "Continue with Google", picks the account at Google, and follows Google back to Penlift."""
+    body = urllib.parse.urlencode(
+        {
+            "provider": "google",
+            "process": "login",
+            "callback_url": "/login?next=%2F&via=google",
+            "csrfmiddlewaretoken": c.cookies["csrftoken"],
+        }
+    )
+    r = c.post(
+        f"{API}/auth/provider/redirect",
+        body.encode(),
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    assert r.status == 302, r.data[:300]
+    to_google = urllib.parse.urlsplit(r.headers["Location"])
+    query = urllib.parse.parse_qs(to_google.query)
+    assert to_google.netloc == "accounts.google.com"
+    assert query["redirect_uri"] == [f"http://127.0.0.1:{c.port}/accounts/google/login/callback/"]
+    assert set(query["scope"][0].split()) == {"openid", "email"}
+    who.clear()
+    who.update({"iss": "https://accounts.google.com", "sub": sub, "email": email, "email_verified": verified})
+    back = urllib.parse.urlencode({"state": query["state"][0], "code": "from-google"})
+    return c.get(f"/accounts/google/login/callback/?{back}")
+
+
+def test_google_is_offered_only_when_configured(accounts):
+    status, body = accounts().json("GET", f"{API}/config")
+    assert status == 200 and body["data"]["socialaccount"]["providers"] == []
+
+
+def test_google_signup_needs_no_code(accounts, google):
+    c = accounts()
+    status, body = c.json("GET", f"{API}/config")
+    assert [p["id"] for p in body["data"]["socialaccount"]["providers"]] == ["google"]
+    r = google_login(c, google, "student@gmail.com")
+    assert (r.status, r.headers["Location"]) == (302, "/login?next=%2F&via=google")
+    _, body = c.json("GET", "/api/account")
+    assert body["user"] == {"email": "student@gmail.com", "admin": False, "password": False, "providers": ["google"]}
+    assert mail.outbox == []
+    # a Google-only account can still set a password, and then log in with it
+    status, body = c.json("POST", f"{API}/account/password/change", {"new_password": PASSWORD})
+    assert status == 200, body
+    other = accounts()
+    status, _ = other.json("POST", f"{API}/auth/login", {"email": "student@gmail.com", "password": PASSWORD})
+    assert status == 200
+    # the next Google login finds the same account
+    again = accounts()
+    google_login(again, google, "student@gmail.com")
+    assert again.json("GET", "/api/account")[1]["user"]["email"] == "student@gmail.com"
+
+
+def test_google_signup_follows_the_signup_switch(accounts, google):
+    from django.contrib.auth import get_user_model
+
+    from penlift_site.models import Instance
+
+    Instance.objects.filter(pk=1).update(signups_open=False)
+    c = accounts()
+    r = google_login(c, google, "stranger@gmail.com", sub="2002")
+    assert r.status == 302
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(r.headers["Location"]).query)
+    assert query["error"] == ["signup_closed"] and query["via"] == ["google"]
+    assert not get_user_model().objects.filter(email="stranger@gmail.com").exists()
+    assert c.json("GET", "/api/account")[1]["user"] is None
+
+
+def test_google_logs_into_an_existing_account(accounts, google):
+    from django.contrib.auth import get_user_model
+
+    email = sign_up(accounts())
+    c = accounts()
+    google_login(c, google, email, sub="3003")
+    _, body = c.json("GET", "/api/account")
+    assert body["user"]["email"] == email and body["user"]["providers"] == ["google"]
+    assert body["user"]["password"] is True  # the address was confirmed, so the password stays
+    assert get_user_model().objects.filter(email=email).count() == 1
+
+
+def test_google_wipes_the_password_of_an_unconfirmed_squatter(accounts, google):
+    squatter = accounts()
+    email = f"{uuid.uuid4().hex[:10]}@gmail.com"
+    status, _ = squatter.json("POST", f"{API}/auth/signup", {"email": email, "password": PASSWORD})
+    assert status == 401  # waiting for a code that went to the real owner
+    owner = accounts()
+    google_login(owner, google, email, sub="4004")
+    # logged straight in: Google confirmed the address, so no code is waiting
+    assert owner.json("GET", "/api/account")[1]["user"]["password"] is False
+    status, _ = accounts().json("POST", f"{API}/auth/login", {"email": email, "password": PASSWORD})
+    assert status != 200
+
+
+def test_google_callback_is_public(accounts, google):
+    r = accounts().get("/accounts/google/login/callback/?state=forged&code=x", headers={"Accept": "text/html"})
+    assert r.status == 302
+    assert "error=" in r.headers["Location"] and "next=" not in r.headers["Location"]
