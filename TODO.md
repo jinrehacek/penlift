@@ -12,6 +12,7 @@ The acceptance test is a semester of eleven separate lectures. Select them, fix 
 - [x] Sort Lecture 2 before Lecture 10. Let readers reorder the chapters, then download a PDF or create an editable Penlift note without changing the originals.
 - [x] Verify eleven lectures and all eleven bookmark destinations with Firefox and Chromium.
 - [ ] Repeat on the Galaxy Tab with real lecture files. Check images, pressure, grid paper, highlights, chapter jumps and the original notes.
+- [ ] Do a second pass on the library UI, mainly the tablet layout and touch interactions. Desktop works; the tablet has the most to fix.
 
 The library uses React, Radix menus and dialogs, and Tailwind. Keep the editor independent so a pen movement never needs to update the library. Use custom controls where the defaults get in the way.
 
