@@ -64,3 +64,19 @@ def test_archive_is_private(accounts, tmp_path):  # noqa: F811
 
 def test_no_account_archive_in_single_user_mode(lib):  # noqa: F811
     assert lib.get("/api/account/archive").status == 404
+
+
+def test_download_ignores_quota(accounts, tmp_path):  # noqa: F811
+    from django.contrib.auth import get_user_model
+
+    from penlift_site.models import Quota
+
+    c = accounts()
+    email = sign_up(c)
+    note = upload_pdf(c, tmp_path, "Full", 2)
+    Quota.objects.filter(user=get_user_model().objects.get(email=email)).update(limit=1)
+    response = c.post("/api/compose", {"name": "Out", "parts": [{"note": note}], "download": True})
+    assert response.status == 200
+    with pikepdf.open(io.BytesIO(response.data)) as pdf:
+        assert len(pdf.pages) == 2
+    assert c.post("/api/compose", {"name": "Kept", "parts": [{"note": note}]}).status == 413

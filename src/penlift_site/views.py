@@ -312,10 +312,11 @@ def compose(request):
     folder = req.get("folder")
     if folder is not None and lib.owned_folder(folder, owner) is None:
         return not_found(error="no such folder")
-    quota = Quota.limit_for(owner) if accounts_on(request) else None
+    download = req.get("download") is True
+    # A download stores nothing, so it doesn't count against the quota.
+    quota = Quota.limit_for(owner) if accounts_on(request) and not download else None
     if quota is not None and lib.usage(owner) >= quota:
         raise QuotaExceeded
-    download = req.get("download") is True
     name = req.get("name", "")
     result = lib.compose(req["parts"], owner, name, folder, quota, download=download)
     if result is None:
