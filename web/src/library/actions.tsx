@@ -1,7 +1,18 @@
 import * as Context from "@radix-ui/react-context-menu";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Drop from "@radix-ui/react-dropdown-menu";
-import { ArrowDown, ArrowUp, Ellipsis, Folder as FolderIcon, GripVertical, X } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  ChevronRight,
+  Ellipsis,
+  Folder as FolderIcon,
+  GripVertical,
+  type LucideIcon,
+  Palette,
+  X,
+} from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   byName,
@@ -22,17 +33,94 @@ export type Task =
   | { kind: "move" | "combine"; items: Entry[] }
   | { kind: "rename" | "delete"; item: Entry }
   | { kind: "copy" | "split"; item: NoteCard };
-export type Action = { label: string; run: () => void };
+export type Action = { label: string; icon: LucideIcon; run: () => void; danger?: boolean };
 export const isNote = (item: Entry): item is NoteCard => "folder" in item;
 export const endpoint = (item: Entry) => `/api/${isNote(item) ? "notes" : "folders"}/${item.id}`;
 
-export function Actions({ actions, name, children }: { actions: Action[]; name: string; children: ReactNode }) {
-  const options = (Item: typeof Drop.Item | typeof Context.Item) =>
-    actions.map(({ label, run }) => (
-      <Item className={label.startsWith("Delete") ? "danger" : ""} key={label} onSelect={run}>
-        {label}
-      </Item>
+/** Folder colors as the server names them (library.FOLDER_COLORS): label, back panel, front panel. */
+export const FOLDER_COLORS: [string, string, string, string][] = [
+  ["", "Blue", "#3f7fd6", "#9cc6f3"],
+  ["red", "Red", "#d24a4a", "#f2a3a0"],
+  ["orange", "Orange", "#e07a2e", "#f6bd8a"],
+  ["yellow", "Yellow", "#d9a600", "#f5d870"],
+  ["green", "Green", "#36945a", "#9bd4ac"],
+  ["teal", "Teal", "#17938f", "#8ad5cf"],
+  ["purple", "Purple", "#7556cf", "#c0b0f0"],
+  ["pink", "Pink", "#cf4f8e", "#f0aacb"],
+  ["gray", "Gray", "#6f7888", "#c3c8d1"],
+];
+
+export function FolderArt({ color }: { color?: string }) {
+  const [, , back, front] = FOLDER_COLORS.find(([key]) => key === (color ?? "")) ?? FOLDER_COLORS[0];
+  return (
+    <svg aria-hidden="true" className="folder-icon" viewBox="0 0 56 50">
+      <path fill={back} d="M2 9a5 5 0 0 1 5-5h11c5 0 5 6 10 6h21a5 5 0 0 1 5 5v25H2Z" />
+      <path fill={front} d="M2 20a4 4 0 0 1 4-4h14c4 0 4-3 8-3h21a5 5 0 0 1 5 5v23a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5Z" />
+    </svg>
+  );
+}
+
+/** A folder's color picker inside its menu. */
+export type Colors = { value: string; set: (color: string) => void };
+
+// The context menu and the dropdown are the same Radix menu underneath, with the same parts and props.
+type Kit = typeof Drop;
+function Body({ kit: K, groups, colors }: { kit: Kit; groups: Action[][]; colors?: Colors }) {
+  return groups
+    .filter((g) => g.length)
+    .map((group, i) => (
+      <K.Group key={group[0]?.label}>
+        {i > 0 && <K.Separator className="separator" />}
+        {group.map(({ label, icon: Icon, run, danger }) => (
+          <K.Item className={danger ? "item danger" : "item"} key={label} onSelect={run}>
+            <Icon />
+            {label}
+          </K.Item>
+        ))}
+        {colors && i === 0 && (
+          <K.Sub>
+            <K.SubTrigger className="item">
+              <Palette />
+              Color
+              <ChevronRight className="ml-auto" />
+            </K.SubTrigger>
+            <K.Portal>
+              <K.SubContent className="menu swatches" sideOffset={6} collisionPadding={8}>
+                <K.RadioGroup value={colors.value} onValueChange={colors.set}>
+                  {FOLDER_COLORS.map(([key, name, back]) => (
+                    <K.RadioItem
+                      key={name}
+                      value={key}
+                      className="swatch"
+                      aria-label={name}
+                      title={name}
+                      style={{ background: back }}
+                    >
+                      <K.ItemIndicator>
+                        <Check />
+                      </K.ItemIndicator>
+                    </K.RadioItem>
+                  ))}
+                </K.RadioGroup>
+              </K.SubContent>
+            </K.Portal>
+          </K.Sub>
+        )}
+      </K.Group>
     ));
+}
+
+export function Actions({
+  groups,
+  colors,
+  name,
+  children,
+}: {
+  groups: Action[][];
+  colors?: Colors;
+  name: string;
+  children: ReactNode;
+}) {
   return (
     <Context.Root>
       <Context.Trigger asChild>
@@ -44,7 +132,7 @@ export function Actions({ actions, name, children }: { actions: Action[]; name: 
             </Drop.Trigger>
             <Drop.Portal>
               <Drop.Content className="menu" align="end" sideOffset={4} collisionPadding={8}>
-                {options(Drop.Item)}
+                <Body kit={Drop} groups={groups} colors={colors} />
               </Drop.Content>
             </Drop.Portal>
           </Drop.Root>
@@ -52,7 +140,7 @@ export function Actions({ actions, name, children }: { actions: Action[]; name: 
       </Context.Trigger>
       <Context.Portal>
         <Context.Content className="menu" collisionPadding={8}>
-          {options(Context.Item)}
+          <Body kit={Context as unknown as Kit} groups={groups} colors={colors} />
         </Context.Content>
       </Context.Portal>
     </Context.Root>

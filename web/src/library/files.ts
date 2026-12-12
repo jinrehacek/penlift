@@ -14,6 +14,8 @@ export interface Folder {
   id: string;
   name: string;
   parent: string | null;
+  created?: number;
+  color?: string;
 }
 
 export const byName = (a: { name: string }, b: { name: string }) =>

@@ -1,7 +1,7 @@
 // Login, signup, email verification, password reset, the account page and settings. One page, routed by its path.
 // Everything goes through django-allauth's JSON API for browsers; codes arrive by email and are typed in here,
 // so an installed app never has to follow a link that opens in another browser.
-import { $, clearCaches, csrf, formatBytes, logout, me, UNSAVED_DEFAULT, updateSettings } from "./common";
+import { $, clearCaches, csrf, formatBytes, logout, type Me, me, UNSAVED_DEFAULT, updateSettings } from "./common";
 
 const API = "/_allauth/browser/v1";
 
@@ -232,15 +232,28 @@ function resetWithCode(): void {
   });
 }
 
+const CLOSE =
+  '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+
 function preferences(section: string, signedIn: boolean) {
   const links = [["/settings", "Editor"], ...(signedIn ? [["/account", "Account"]] : []), ["/privacy", "Privacy"]];
-  return `<a href="/">← Library</a><h1>Settings</h1>
-    <nav aria-label="Settings">${links.map(([href, label]) => `<a href="${href}" ${label === section ? 'aria-current="page"' : ""}>${label}</a>`).join("")}</nav>`;
+  return `<div class="title"><h1>Settings</h1><a class="close" href="/" aria-label="Close settings" title="Close (Esc)">${CLOSE}</a></div>
+    <nav aria-label="Settings">${links.map(([href, label]) => `<a href="${href}" data-go ${label === section ? 'aria-current="page"' : ""}>${label}</a>`).join("")}</nav>`;
 }
+
+// One account lookup per page load: switching between the settings tabs shouldn't wait for it again.
+let who: Promise<Me> | undefined;
+const whoAmI = (): Promise<Me> => {
+  who ??= me().catch((e) => {
+    who = undefined;
+    throw e;
+  });
+  return who;
+};
 
 async function privacy(): Promise<void> {
   document.title = "Privacy · Penlift";
-  const info = await me();
+  const info = await whoAmI();
   show(`${info.accounts && !info.user ? '<h1>Privacy</h1><a href="/login">Log in</a>' : preferences("Privacy", !!info.user)}
     <h2>Documents</h2>
     <p>This server stores your uploads, handwriting, images, folders and preferences. It processes documents to show pages and generate exports.</p>
@@ -252,14 +265,15 @@ async function privacy(): Promise<void> {
         : ""
     }
     <h2>This device</h2>
-    <p>Penlift uses cookies for request verification and sign-in. Your browser stores the app interface and your preferred library view.</p>
+    <p>Penlift uses cookies for request verification and sign-in. Your browser stores the app interface and how you like the library shown: list or gallery, and the sort order.</p>
     <h2>Server records</h2>
     <p>Server logs may include IP addresses. Ask the server operator about hosting, log and backup retention${info.accounts ? ", or account deletion" : ""}.</p>`);
+  wireLinks();
 }
 
 async function account(): Promise<void> {
   document.title = "Account · Penlift";
-  const info = await me();
+  const info = await whoAmI();
   if (!info.user) {
     location.href = "/login?next=/account";
     return;
@@ -282,6 +296,7 @@ async function account(): Promise<void> {
     </form>
     <div class="actions"><a href="/admin/" id="admin" hidden>Admin</a>
       <span style="flex:1"></span><button class="secondary" id="logout" type="button">Log out</button></div>`);
+  wireLinks();
   $("#email", view).textContent = info.user.email;
   $("#used", view).textContent = `${formatBytes(used)} used`;
   $("#quota", view).textContent = `of ${formatBytes(quota)}`;
@@ -303,7 +318,7 @@ async function account(): Promise<void> {
 
 async function settings(): Promise<void> {
   document.title = "Settings · Penlift";
-  const [info, r] = await Promise.all([me(), fetch("/api/settings")]);
+  const [info, r] = await Promise.all([whoAmI(), fetch("/api/settings")]);
   if (!r.ok) {
     show(`<h1>Settings</h1><p class="msg error">Your settings couldn't be loaded. Reload to try again.</p>`);
     return;
@@ -340,6 +355,7 @@ async function settings(): Promise<void> {
       <p class="small indent">Every key within reach of resting hands, and Shift does more of the same. Left hand: tools on Q W E R T, Z undo, X delete. Right hand: H J K L move like the arrow keys, − and = zoom, M fits. Press ? in a note for the full list.</p>
       <p id="msg" class="msg"></p>
     </form>`);
+  wireLinks();
   const form = $<HTMLFormElement>("form", view);
   const radio = form.querySelector<HTMLInputElement>(
     `input[name=unsaved][value="${current.unsaved ?? UNSAVED_DEFAULT}"]`,
@@ -378,4 +394,10 @@ async function route(): Promise<void> {
 }
 
 addEventListener("popstate", () => void route());
+// Esc leaves the settings pages, as it closes any other panel
+addEventListener("keydown", (e) => {
+  const target = e.target as HTMLElement;
+  if (e.key === "Escape" && $("main").classList.contains("preferences") && !target.closest("input,textarea,select"))
+    location.href = "/";
+});
 void route();
