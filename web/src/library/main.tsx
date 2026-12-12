@@ -30,6 +30,31 @@ import {
 
 const locationFolder = () => new URLSearchParams(location.search).get("folder");
 const folderUrl = (id: Destination) => (id ? `/?folder=${encodeURIComponent(id)}` : "/");
+/** What follows the pointer while notes or a folder are moved: the thumbnail or folder icon and a label. */
+function dragGhost(source: HTMLElement, items: Entry[]) {
+  const ghost = document.createElement("div");
+  ghost.className = "drag-ghost";
+  const art = source.querySelector(".thumb, .folder-icon")?.cloneNode(true);
+  if (art) ghost.append(art);
+  const label = document.createElement("span");
+  label.textContent = items.length > 1 ? `${items.length} notes` : (items[0]?.name ?? "");
+  ghost.append(label);
+  document.body.append(ghost);
+  return ghost;
+}
+// Blocked site storage throws on access; the view choice is a convenience, so the library works without it.
+function stored(key: string) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function store(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {}
+}
 const date = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
 function App() {
   const [notes, setNotes] = useState<NoteCard[]>([]);
@@ -39,7 +64,7 @@ function App() {
   const [query, search] = useState("");
   const [ready, setReady] = useState(false);
   const [sort, setSort] = useState("recent");
-  const [grid, setGrid] = useState(localStorage.getItem("libraryView") !== "list");
+  const [grid, setGrid] = useState(() => stored("libraryView") !== "list");
   const [selected, select] = useState<string[]>([]);
   const [task, setTask] = useState<Task>();
   const [notice, notify] = useState("");
@@ -206,6 +231,7 @@ function App() {
     const x = e.clientX,
       y = e.clientY;
     let hovered: HTMLElement | null = null;
+    let ghost: HTMLElement | null = null;
     let frame = 0;
     let last = e.nativeEvent;
     function track() {
@@ -226,6 +252,8 @@ function App() {
       if (!moved.current && Math.hypot(ev.clientX - x, ev.clientY - y) < 6) return;
       moved.current = true;
       source.classList.add("moving");
+      ghost ??= dragGhost(source, items);
+      ghost.style.transform = `translate(${ev.clientX + 14}px, ${ev.clientY + 12}px)`;
       last = ev;
       cancelAnimationFrame(frame);
       track();
@@ -233,6 +261,7 @@ function App() {
     function stop() {
       cancelAnimationFrame(frame);
       source.classList.remove("moving");
+      ghost?.remove();
       hovered?.classList.remove("target");
       window.removeEventListener("pointermove", update);
       window.removeEventListener("pointerup", release);
@@ -495,7 +524,7 @@ function App() {
               title="List view"
               onClick={() => {
                 setGrid(false);
-                localStorage.setItem("libraryView", "list");
+                store("libraryView", "list");
               }}
             >
               <List />
@@ -508,7 +537,7 @@ function App() {
               title="Gallery view"
               onClick={() => {
                 setGrid(true);
-                localStorage.setItem("libraryView", "grid");
+                store("libraryView", "grid");
               }}
             >
               <LayoutGrid />
