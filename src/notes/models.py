@@ -10,12 +10,20 @@ class Folder(models.Model):
     name = models.TextField()
     parent = models.ForeignKey("self", null=True, blank=True, on_delete=models.CASCADE, related_name="children")
     created = models.FloatField()
+    # one of library.FOLDER_COLORS; empty for the default blue
+    color = models.CharField(max_length=12, blank=True, default="")
 
     def __str__(self):
         return self.name
 
     def info(self):
-        return {"id": self.id, "name": self.name, "parent": self.parent_id, "created": self.created}
+        return {
+            "id": self.id,
+            "name": self.name,
+            "parent": self.parent_id,
+            "created": self.created,
+            "color": self.color,
+        }
 
 
 class Note(models.Model):
