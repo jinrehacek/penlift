@@ -58,12 +58,25 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 22px 0 6px; }
 h2 { margin: 18px 0 4px; font-size: 15px; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
 [hidden] { display: none !important; }
+.preferences { width: min(620px,100%); overflow-wrap: anywhere; }
+body:has(.preferences) { padding-top: 24px; }
+.preferences .card { border: 1px solid var(--line); box-shadow: none; }
+.preferences h1 { margin-top: 16px; font-size: 24px; }
+.preferences h2 { margin-top: 24px; font-size: 16px; }
+.preferences .check { font-size: 15px; }
+.preferences .check input { flex: none; }
+.preferences nav { display:flex; gap:20px; border-bottom:1px solid var(--line); margin-bottom:20px; }
+.preferences nav a { padding:10px 0; color:var(--muted); font-weight:600; }
+.preferences nav [aria-current] { color:var(--accent); border-bottom:2px solid; }
+#privacy-link { display:block; text-align:center; margin-top:18px; }
+@media(max-width:480px) { .preferences .card { padding:16px; } }
 </style>
 </head>
 <body>
 <main>
   <a class="brand" href="/"><img src="/icon.svg" alt=""><span>Penlift</span></a>
   <div class="card" id="view"><p class="lead">Loading…</p></div>
+  <a id="privacy-link" href="/privacy">Privacy</a>
 </main>
 <script type="module" src="/static/account.js"></script>
 </body>

@@ -1,10 +1,12 @@
 # Multi-user Penlift: design decisions
 
-Status: agreed 2026-12-07. Steps 0 to 5 are done, step 7 is done except the share view, and step 10 has its Compose file and docs.
+Steps 0–5 and 7 are complete. We dropped share links and deferred offline reading. Account deletion, retention and deployment automation remain open. See the [product roadmap](../../TODO.md).
 
 Penlift is moving from a single-user tool to a public, non-commercial, open-source service where anyone can sign up and keep their own notes. The single-user mode stays, so anyone can still run it on their own machine without accounts or email.
 
-## Why the current server can't stay
+## Why we replaced the original server
+
+The following describes the starting point before the Django migration.
 
 `src/serve.py` runs on Python's stdlib `ThreadingHTTPServer` with one shared HTTP Basic password. Four things in it break once there are several users:
 
@@ -36,28 +38,25 @@ Everything that parses or renders an uploaded file runs in a separate Python con
 
 `penlift edit note.sdocx` reads only the user's own files, so it keeps rendering in-process.
 
-### Accounts, quotas and sharing
+### Accounts and quotas
 
 - Signup is open, with email verification and per-IP rate limits. An admin switch closes signups, and self-hosted installs start with signups closed.
 - Uploaded originals and ink count toward a per-user quota. The default is 500 MB, and an admin can change it per user in the Django admin. Exports and page images are cache: they don't count, and a timer purges them.
 - Every note has an owner, and every route under `/n/<id>/` and `/api/notes/<id>/` checks it. Settings such as favorite pens become per user.
-- Read-only share links open the editor with the tools disabled and offer a PDF download. A link is a secret URL that its owner can revoke. Links don't expire unless the owner sets an expiry.
 
 ### Frontend
 
-- The frontend is strict TypeScript with no framework. `noImplicitAny` is on, and lint bans `any`.
+- The library uses React, Radix and Tailwind. The editor remains plain TypeScript. `noImplicitAny` is on, and lint bans `any`.
 - esbuild compiles it in a Docker build stage. `tsc --noEmit` type-checks it in CI. Node is never in the runtime image.
-- `web/editor.html` is split into modules. The new pages (signup, login, verify, reset, account and quota, share view) are plain TS forms.
+- `web/editor.html` is split into modules. The new pages (signup, login, verify, reset, account and quota) are plain TS forms.
 
 ### PWA and offline
 
-The app stays installable, and offline reading ships at launch. Offline editing is out of scope. It would mean rendering PDFs in the browser, moving the snapping code to the client, and resolving conflicts between devices. Revisit it only if users ask to edit without a connection.
-
-Writing happens in Samsung Notes, which works offline, so Penlift only needs to cover reading. The case that matters is studying your notes on a train.
+The app stays installable. Offline reading can wait until after launch. If studying away from a connection proves useful, start with a read-only copy on one device.
 
 - A user marks a note "keep offline" from the library card menu or the editor. The choice applies to one device.
 - The service worker then caches that note's ink, chapter list and page images at a single resolution, plus the editor's own files.
-- Offline, the library shows only the kept notes. Opening one shows the read-only editor view that share links use.
+- Offline, the library shows only the kept notes. Opening one shows a read-only editor.
 - When the device is online, the service worker refreshes kept notes whose ink or background has changed.
 - The page calls `navigator.storage.persist()` so the browser is less likely to evict the cache. It shows how much space the kept notes use.
 - Logout deletes every cache, kept notes included.
@@ -172,24 +171,22 @@ Rough order. Each item should leave single-user mode working.
    - [x] Count originals and ink per user, with a 500 MB default that admins can edit.
    - [x] Reject uploads over quota. Ink saves are never refused, since that would lose drawing.
    - [x] Purge exports and page images on a timer.
-6. **Share links.**
-   - [ ] Add revocable secret links with optional expiry.
-   - [ ] The links open a read-only editor view with a PDF download.
+6. **Share links.** Dropped from scope.
 7. **Frontend.**
    - [x] Add strict TS, Biome, an esbuild Docker build stage, and the `tsc --noEmit` and Biome jobs in CI.
    - [x] Split `web/editor.html` into modules.
    - [x] Build the signup, login, verify, reset, and account and quota pages.
-   - [ ] Build the share-view page (needs step 6).
    - [x] Clear the service worker caches on logout.
-8. **Offline reading.** This builds on the read-only view from step 6.
+8. **Offline reading after launch.**
    - [ ] Add the "keep offline" toggle to the library card menu and the editor.
    - [ ] Make the service worker cache a kept note's ink, chapters, page images and the editor's files.
    - [ ] Show only kept notes in the library when offline.
    - [ ] Refresh kept notes that changed since they were cached.
    - [ ] Request persistent storage and show how much space kept notes use.
 9. **GDPR.**
-   - [ ] Add the privacy page.
-   - [ ] Add data export.
+   - [x] Explain stored data on a public privacy page.
+   - [ ] Publish operator contact details, service providers and retention periods.
+   - [x] Export the user’s notes, files, folders and settings in a ZIP.
    - [ ] Add account deletion.
    - [ ] Set log retention and backup retention.
 10. **Deployment.**

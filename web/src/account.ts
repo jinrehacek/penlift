@@ -232,6 +232,31 @@ function resetWithCode(): void {
   });
 }
 
+function preferences(section: string, signedIn: boolean) {
+  const links = [["/settings", "Editor"], ...(signedIn ? [["/account", "Account"]] : []), ["/privacy", "Privacy"]];
+  return `<a href="/">← Library</a><h1>Settings</h1>
+    <nav aria-label="Settings">${links.map(([href, label]) => `<a href="${href}" ${label === section ? 'aria-current="page"' : ""}>${label}</a>`).join("")}</nav>`;
+}
+
+async function privacy(): Promise<void> {
+  document.title = "Privacy · Penlift";
+  const info = await me();
+  show(`${info.accounts && !info.user ? '<h1>Privacy</h1><a href="/login">Log in</a>' : preferences("Privacy", !!info.user)}
+    <h2>Documents</h2>
+    <p>This server stores your uploads, handwriting, images, folders and preferences. It processes documents to show pages and generate exports.</p>
+    <p>${info.accounts ? "Deleting a note removes it from your library and deletes its stored files. Copies may remain in backups." : "Anyone with access to this library can open its notes. Deleted notes move to the server’s trash folder."}</p>
+    ${
+      info.accounts
+        ? `<h2>Account</h2><p>Penlift stores your email address and a password hash. The server’s email provider delivers verification and reset codes.</p>
+    ${info.user ? '<a class="secondary" href="/api/account/archive" download>Download my data</a><p class="small">The ZIP includes your email, preferences, folder list, originals and ink. Keep it private.</p>' : ""}`
+        : ""
+    }
+    <h2>This device</h2>
+    <p>Penlift uses cookies for request verification and sign-in. Your browser stores the app interface and your preferred library view.</p>
+    <h2>Server records</h2>
+    <p>Server logs may include IP addresses. Ask the server operator about hosting, log and backup retention${info.accounts ? ", or account deletion" : ""}.</p>`);
+}
+
 async function account(): Promise<void> {
   document.title = "Account · Penlift";
   const info = await me();
@@ -241,7 +266,7 @@ async function account(): Promise<void> {
   }
   const used = info.usage ?? 0;
   const quota = info.quota ?? 1;
-  const view = show(`<h1>Account</h1>
+  const view = show(`${preferences("Account", true)}
     <div class="row"><span class="small">Email</span><b id="email"></b></div>
     <h2>Storage</h2>
     <div class="bar"><span></span></div>
@@ -255,7 +280,7 @@ async function account(): Promise<void> {
       <button class="primary">Change password</button>
       <p id="msg" class="msg"></p>
     </form>
-    <div class="actions"><a class="secondary" href="/">← Library</a><a class="secondary" href="/settings">Settings</a><a href="/admin/" id="admin" hidden>Admin</a>
+    <div class="actions"><a href="/admin/" id="admin" hidden>Admin</a>
       <span style="flex:1"></span><button class="secondary" id="logout" type="button">Log out</button></div>`);
   $("#email", view).textContent = info.user.email;
   $("#used", view).textContent = `${formatBytes(used)} used`;
@@ -290,7 +315,7 @@ async function settings(): Promise<void> {
     clearSides?: boolean;
     clearEnds?: boolean;
   };
-  const view = show(`<h1>Settings</h1>
+  const view = show(`${preferences("Editor", !!info.user)}
     <p class="lead">These apply to all your notes${info.accounts ? ", on every device" : ""}.</p>
     <form>
       <h2>Unsaved changes in a note</h2>
@@ -314,9 +339,7 @@ async function settings(): Promise<void> {
       <label class="check"><input type="radio" name="keys" value="home"> Home row</label>
       <p class="small indent">Every key within reach of resting hands, and Shift does more of the same. Left hand: tools on Q W E R T, Z undo, X delete. Right hand: H J K L move like the arrow keys, − and = zoom, M fits. Press ? in a note for the full list.</p>
       <p id="msg" class="msg"></p>
-    </form>
-    <div class="actions"><a class="secondary" href="/">← Library</a><a class="secondary" href="/account" id="acct" hidden>Account</a></div>`);
-  $("#acct", view).hidden = !info.user;
+    </form>`);
   const form = $<HTMLFormElement>("form", view);
   const radio = form.querySelector<HTMLInputElement>(
     `input[name=unsaved][value="${current.unsaved ?? UNSAVED_DEFAULT}"]`,
@@ -343,7 +366,11 @@ async function route(): Promise<void> {
     "/verify": verify,
     "/reset": reset,
     "/settings": settings,
+    "/privacy": privacy,
   };
+  const wide = ["/account", "/settings", "/privacy"].includes(location.pathname);
+  $("main").classList.toggle("preferences", wide);
+  $("#privacy-link").hidden = wide;
   const view = views[location.pathname] ?? account;
   // whoever lands on the login page is logged out: nothing cached from an earlier session should remain
   if (location.pathname === "/login") void clearCaches();

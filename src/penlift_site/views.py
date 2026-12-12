@@ -3,7 +3,10 @@
 import functools
 import json
 import os
+import tempfile
 import urllib.parse
+import zipfile
+from pathlib import Path
 
 from django.conf import settings as django_settings
 from django.http import FileResponse, HttpResponse, HttpResponseRedirect, JsonResponse
@@ -13,7 +16,7 @@ from django.views.decorators.http import require_GET, require_POST
 import cache
 import ink as inkmod
 import snap as snapmod
-from library import MAX_UPLOAD, BadUpload, QuotaExceeded
+from library import ID, MAX_UPLOAD, STORED, BadUpload, QuotaExceeded, safe_name
 from worker import DPIS, MESSAGES, WorkerError
 
 from .middleware import accounts_on
@@ -187,6 +190,44 @@ def account(request):
     )
 
 
+@require_GET
+@library_only
+def account_archive(request):
+    """Export the signed-in user's documents without including server credentials or temporary files."""
+    user = request.user
+    lib = library(request)
+    manifest = {
+        "email": user.email,
+        "folders": lib.folders(user.pk),
+        "settings": lib.settings(user.pk),
+        "notes": [],
+    }
+    # Keep large libraries off the Python heap. FileResponse closes the temporary file after streaming.
+    stream = tempfile.TemporaryFile()  # noqa: SIM115 - ownership passes to FileResponse
+    try:
+        with zipfile.ZipFile(stream, "w") as archive:
+            for note in lib.owned_notes(user.pk):
+                if not ID.fullmatch(note.pk):
+                    raise OSError("invalid note id")
+                folder = Path(lib.note_dir(note.pk))
+                if folder.is_symlink():
+                    raise OSError("invalid note folder")
+                manifest["notes"].append({**note.metadata(), "folder": note.folder_id})
+                images = folder / "note.images"
+                files = [folder / name for name in (*STORED, "source.pdf", "source.sdocx", "note.bg.pdf")]
+                if not images.is_symlink():
+                    files.extend(images.glob("*.png"))
+                for path in files:
+                    if not path.is_symlink() and path.is_file():
+                        archive.write(path, f"notes/{note.pk}/{path.relative_to(folder)}")
+            archive.writestr("library.json", json.dumps(manifest, ensure_ascii=False, indent=2))
+        stream.seek(0)
+        return FileResponse(stream, as_attachment=True, filename="penlift.zip", content_type="application/zip")
+    except Exception:
+        stream.close()
+        raise
+
+
 @post_api
 def remember(request):
     """The login form's "keep me logged in" box: a month-long session instead of one that ends with the browser."""
@@ -274,10 +315,16 @@ def compose(request):
     quota = Quota.limit_for(owner) if accounts_on(request) else None
     if quota is not None and lib.usage(owner) >= quota:
         raise QuotaExceeded
-    nid = lib.compose(req["parts"], owner, req.get("name", ""), folder, quota)
-    if nid is None:
+    download = req.get("download") is True
+    name = req.get("name", "")
+    result = lib.compose(req["parts"], owner, name, folder, quota, download=download)
+    if result is None:
         return not_found(error="no such note")
-    return json_response({"id": nid})
+    if download:
+        return FileResponse(
+            result, as_attachment=True, filename=safe_name(name or "") + ".pdf", content_type="application/pdf"
+        )
+    return json_response({"id": result})
 
 
 # ---------------- folders ----------------
