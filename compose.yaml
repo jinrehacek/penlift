@@ -20,6 +20,8 @@ services:
       PENLIFT_SMTP_URL: ${PENLIFT_SMTP_URL:-}
       PENLIFT_EMAIL_FROM: ${PENLIFT_EMAIL_FROM:-}
       PENLIFT_SECURE_COOKIES: ${PENLIFT_SECURE_COOKIES:-}
+      PENLIFT_GOOGLE_CLIENT_ID: ${PENLIFT_GOOGLE_CLIENT_ID:-}
+      PENLIFT_GOOGLE_CLIENT_SECRET: ${PENLIFT_GOOGLE_CLIENT_SECRET:-}
       PENLIFT_CACHE_HOURS: ${PENLIFT_CACHE_HOURS:-72}
       # only the reverse proxy on this host can reach the port, so its X-Forwarded-* headers are trusted
       PENLIFT_TRUSTED_PROXY: "*"

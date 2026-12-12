@@ -7,7 +7,7 @@ license = "GPL-3.0-only"
 requires-python = ">=3.13"
 dependencies = [
     "django>=6.1.4",
-    "django-allauth[headless]>=65.23.1",
+    "django-allauth[headless,socialaccount]>=65.23.1",
     "numpy>=2.5.5",
     "pikepdf>=10.18.4",
     "pillow>=13.0.0",

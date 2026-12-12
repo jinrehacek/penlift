@@ -8,6 +8,8 @@ PENLIFT_ACCOUNTS       on: people sign up and log in; off (default): one implici
 PENLIFT_SMTP_URL       smtp://user:password@host:587 (STARTTLS) or smtps://...:465; without it, mail goes to the log
 PENLIFT_EMAIL_FROM     sender address for account mail
 PENLIFT_SECURE_COOKIES on: session and CSRF cookies only over HTTPS (default: on when accounts are on)
+PENLIFT_GOOGLE_CLIENT_ID, PENLIFT_GOOGLE_CLIENT_SECRET
+                       an OAuth client from Google Cloud: adds "Continue with Google" to the login page
 """
 
 import os
@@ -118,6 +120,8 @@ INSTALLED_APPS = [
     "allauth",
     "allauth.account",
     "allauth.headless",
+    "allauth.socialaccount",
+    "allauth.socialaccount.providers.google",
     "penlift_site",
     "notes",
 ]
@@ -178,6 +182,9 @@ HEADLESS_FRONTEND_URLS = {
     "account_confirm_email": "/verify",
     "account_reset_password": "/reset",
     "account_reset_password_from_key": "/reset",
+    # Google sends people back to the login page with ?error= when a sign-in fails; it then shows why.
+    "socialaccount_login_error": "/login",
+    "socialaccount_signup": "/login",
 }
 ACCOUNT_ADAPTER = "penlift_site.adapter.AccountAdapter"
 ACCOUNT_LOGIN_METHODS = {"email"}
@@ -198,6 +205,29 @@ ACCOUNT_RATE_LIMITS = {
 # The client address is REMOTE_ADDR: behind a proxy, waitress already takes it from X-Forwarded-For
 # (PENLIFT_TRUSTED_PROXY), so allauth must not read that header a second time.
 ALLAUTH_TRUSTED_PROXY_COUNT = 0
+
+# Sign in with Google, when the operator has set up an OAuth client. Google confirms the address, so these
+# accounts need no emailed code. Someone who already has an account with that address is logged into it;
+# allauth wipes its password first if the address was never confirmed, so whoever typed it in can't share it.
+# Signups follow the same server switch as email signups.
+GOOGLE_CLIENT_ID = os.environ.get("PENLIFT_GOOGLE_CLIENT_ID", "").strip()
+GOOGLE_CLIENT_SECRET = os.environ.get("PENLIFT_GOOGLE_CLIENT_SECRET", "").strip()
+SOCIALACCOUNT_PROVIDERS = {
+    "google": {
+        "APPS": [{"client_id": GOOGLE_CLIENT_ID, "secret": GOOGLE_CLIENT_SECRET}]
+        if GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET
+        else [],
+        "SCOPE": ["openid", "email"],
+        "AUTH_PARAMS": {"prompt": "select_account"},
+    }
+}
+SOCIALACCOUNT_ADAPTER = "penlift_site.adapter.SocialAccountAdapter"
+SOCIALACCOUNT_EMAIL_AUTHENTICATION = True
+SOCIALACCOUNT_EMAIL_AUTHENTICATION_AUTO_CONNECT = True
+SOCIALACCOUNT_STORE_TOKENS = False
+# The address Google returns to is built from the request; behind an HTTPS proxy the request says http.
+ACCOUNT_DEFAULT_HTTP_PROTOCOL = "https" if SECURE_COOKIES else "http"
+
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 10}},

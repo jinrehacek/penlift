@@ -164,6 +164,7 @@ Rough order. Each item should leave single-user mode working.
    - [x] Add the `PENLIFT_ACCOUNTS` switch, Postgres, django-allauth with email verification and password reset, and SMTP settings.
    - [x] Add per-IP rate limits and the admin switch that closes signups.
    - [x] Move `/data/notes` to the first admin account the first time accounts are turned on.
+   - [x] Offer "Continue with Google" when the operator sets up an OAuth client. Google confirms the address, so these signups need no SMTP. Only Google, and only the `openid email` scopes.
    - Email verification and password reset use a code typed into the page, not a link. A link opens the default browser, which on a phone doesn't share cookies with the installed app.
    - `penlift admin EMAIL` creates an admin whose email counts as verified. Signups start closed.
    - With accounts on, deleting a note removes its files at once. Only the operator could reach a trash folder.
