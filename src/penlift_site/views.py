@@ -354,6 +354,8 @@ def folder_action(request, fid, action):
         done = lib.rename_folder(fid, owner, body_json(request)["name"])
     elif action == "move":
         done = lib.move_folder(fid, owner, body_json(request)["parent"])
+    elif action == "color":
+        done = lib.color_folder(fid, owner, body_json(request)["color"])
     else:
         done = lib.delete_folder(fid, owner)
     if not done:

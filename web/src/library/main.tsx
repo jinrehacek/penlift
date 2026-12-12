@@ -1,20 +1,38 @@
+import * as Drop from "@radix-ui/react-dropdown-menu";
 import {
   ArrowDownWideNarrow,
   Check,
+  ChevronDown,
   ChevronRight,
+  CircleCheck,
   CloudUpload,
+  Copy,
+  FileDown,
+  FileUp,
+  FolderInput,
+  FolderOpen,
   FolderPlus,
+  FolderUp,
+  House,
+  Layers,
   LayoutGrid,
   List,
+  LogOut,
+  Pencil,
+  Scissors,
   Search,
   Settings,
+  Shield,
+  SquareArrowOutUpRight,
+  Trash2,
   Upload,
+  UserRound,
   X,
 } from "lucide-react";
 import { type DragEvent, type PointerEvent, useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { formatBytes, logout, type Me, me, registerServiceWorker } from "../common";
-import { type Action, Actions, type Entry, endpoint, isNote, move, type Task, TaskDialog } from "./actions";
+import { type Action, Actions, type Entry, endpoint, FolderArt, isNote, move, type Task, TaskDialog } from "./actions";
 import {
   byName,
   collect,
@@ -25,24 +43,46 @@ import {
   type Pending,
   pathTo,
   read,
+  request,
   upload,
 } from "./files";
 
 const locationFolder = () => new URLSearchParams(location.search).get("folder");
 const folderUrl = (id: Destination) => (id ? `/?folder=${encodeURIComponent(id)}` : "/");
-/** What follows the pointer while notes or a folder are moved: the thumbnail or folder icon and a label. */
-function dragGhost(source: HTMLElement, items: Entry[]) {
+const artOf = (id: string) => document.querySelector(`[data-pick="${CSS.escape(id)}"] :is(.thumb, .folder-icon)`);
+/** What follows the pointer while notes or folders are moved. The gallery stacks the moved items' own art, one
+ * layer per item up to three, with the grabbed one on top; the list shows a small label. */
+function dragGhost(source: HTMLElement, items: Entry[], grid: boolean) {
   const ghost = document.createElement("div");
-  ghost.className = "drag-ghost";
   const art = source.querySelector(".thumb, .folder-icon")?.cloneNode(true);
-  if (art) ghost.append(art);
-  const label = document.createElement("span");
-  label.textContent = items.length > 1 ? `${items.length} notes` : (items[0]?.name ?? "");
-  ghost.append(label);
+  if (grid) {
+    ghost.className = "drag-card";
+    const grabbed = source.closest<HTMLElement>("[data-pick]")?.dataset.pick;
+    const ids = [grabbed, ...items.map((i) => i.id).filter((id) => id !== grabbed)].slice(0, 3);
+    ids.forEach((id, i) => {
+      const layer = document.createElement("div");
+      layer.className = "layer";
+      layer.style.cssText = `z-index:${3 - i};transform:translate(${i * 7}px,${i * 7}px) rotate(${i * 2.5}deg)`;
+      const copy = id ? artOf(id)?.cloneNode(true) : undefined;
+      if (copy) layer.append(copy);
+      ghost.append(layer);
+    });
+    if (items.length > 1) {
+      const count = document.createElement("span");
+      count.textContent = String(items.length);
+      ghost.append(count);
+    }
+  } else {
+    ghost.className = "drag-ghost";
+    if (art) ghost.append(art);
+    const label = document.createElement("span");
+    label.textContent = items.length > 1 ? `${items.length} items` : (items[0]?.name ?? "");
+    ghost.append(label);
+  }
   document.body.append(ghost);
   return ghost;
 }
-// Blocked site storage throws on access; the view choice is a convenience, so the library works without it.
+// Blocked site storage throws on access; view and sort choices are conveniences, so the library works without them.
 function stored(key: string) {
   try {
     return localStorage.getItem(key);
@@ -55,7 +95,53 @@ function store(key: string, value: string) {
     localStorage.setItem(key, value);
   } catch {}
 }
+const SORTS = { recent: "Newest first", oldest: "Oldest first", name: "Name" } as const;
+type Sort = keyof typeof SORTS;
 const date = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
+type Notice = { text: string; keep: boolean };
+
+function AccountMenu({ account }: { account: Me }) {
+  const user = account.user;
+  if (!user) return null;
+  const used = account.usage ?? 0;
+  const quota = account.quota || 1;
+  return (
+    <Drop.Root>
+      <Drop.Trigger className="avatar" aria-label={`Account: ${user.email}`} title={user.email}>
+        {user.email.slice(0, 1).toUpperCase()}
+      </Drop.Trigger>
+      <Drop.Portal>
+        <Drop.Content className="menu account" align="end" sideOffset={6} collisionPadding={8}>
+          <div className="who">
+            <strong>{user.email}</strong>
+            <div className={used >= quota ? "meter full" : "meter"}>
+              <span style={{ width: `${Math.min(100, (100 * used) / quota)}%` }} />
+            </div>
+            <small>
+              {formatBytes(used)} of {formatBytes(quota)} used
+            </small>
+          </div>
+          <Drop.Separator className="separator" />
+          <Drop.Item className="item" onSelect={() => location.assign("/account")}>
+            <UserRound />
+            Account
+          </Drop.Item>
+          {user.admin && (
+            <Drop.Item className="item" onSelect={() => location.assign("/admin/")}>
+              <Shield />
+              Server admin
+            </Drop.Item>
+          )}
+          <Drop.Item className="item" onSelect={() => void logout()}>
+            <LogOut />
+            Log out
+          </Drop.Item>
+        </Drop.Content>
+      </Drop.Portal>
+    </Drop.Root>
+  );
+}
+
 function App() {
   const [notes, setNotes] = useState<NoteCard[]>([]);
   const [folders, setFolders] = useState<Directory[]>([]);
@@ -63,14 +149,16 @@ function App() {
   const [here, setHere] = useState(locationFolder);
   const [query, search] = useState("");
   const [ready, setReady] = useState(false);
-  const [sort, setSort] = useState("recent");
+  const [sort, setSortState] = useState<Sort>(() => {
+    const saved = stored("librarySort");
+    return saved && saved in SORTS ? (saved as Sort) : "recent";
+  });
   const [grid, setGrid] = useState(() => stored("libraryView") !== "list");
   const [selected, select] = useState<string[]>([]);
   const [task, setTask] = useState<Task>();
-  const [notice, notify] = useState("");
+  const [notice, setNotice] = useState<Notice>();
   const [progress, setProgress] = useState("");
   const [dropping, highlight] = useState(false);
-  const [importOpen, showImport] = useState(false);
   const [box, setBox] = useState<DOMRect>();
   const files = useRef<HTMLInputElement>(null),
     directory = useRef<HTMLInputElement>(null);
@@ -85,9 +173,20 @@ function App() {
   const rows = notes.filter((n) => (term ? n.name.toLowerCase().includes(term) : n.folder === here));
   if (sort === "name") rows.sort(byName);
   if (sort === "oldest") rows.reverse();
-  const picked = notes.filter((n) => selected.includes(n.id));
-  const visible = rows.map((n) => n.id);
-  const full = visible.length > 0 && visible.every((id) => selected.includes(id));
+  // folders come from the server by name; the date sorts go by when each was made
+  if (sort !== "name") subfolders.sort((a, b) => ((b.created ?? 0) - (a.created ?? 0)) * (sort === "oldest" ? -1 : 1));
+  const entries: Entry[] = [...subfolders, ...rows];
+  const visible = entries.map((e) => e.id);
+  const picked = [...folders, ...notes].filter((e) => selected.includes(e.id));
+  const pickedNotes = picked.filter(isNote);
+  const noteIds = rows.map((n) => n.id);
+  const full = noteIds.length > 0 && noteIds.every((id) => selected.includes(id));
+  const notify = useCallback((text: string, keep = false) => setNotice(text ? { text, keep } : undefined), []);
+  useEffect(() => {
+    if (!notice || notice.keep) return;
+    const timer = setTimeout(() => setNotice(undefined), 5000);
+    return () => clearTimeout(timer);
+  }, [notice]);
   const refresh = useCallback(async () => {
     const token = ++generation.current;
     try {
@@ -101,21 +200,20 @@ function App() {
       setFolders(dirs.sort(byName));
       setAccount(info);
       setReady(true);
-      select((prev) => prev.filter((id) => list.some((n) => n.id === id)));
+      select((prev) => prev.filter((id) => list.some((n) => n.id === id) || dirs.some((f) => f.id === id)));
       const active = locationFolder();
       if (active && !dirs.some((f) => f.id === active)) {
         history.replaceState(null, "", "/");
         setHere(null);
       }
     } catch {
-      notify("Couldn’t load the library. Reload to try again.");
+      notify("Couldn’t load the library. Reload to try again.", true);
     }
-  }, []);
+  }, [notify]);
   const go = useCallback((id: Destination, push = true) => {
     if (push) history.pushState(null, "", folderUrl(id));
     setHere(id);
     search("");
-    showImport(false);
     window.scrollTo(0, 0);
   }, []);
   useEffect(() => {
@@ -124,16 +222,22 @@ function App() {
     window.addEventListener("popstate", back);
     return () => window.removeEventListener("popstate", back);
   }, [refresh, go]);
+  function setSort(value: string) {
+    if (!(value in SORTS)) return;
+    setSortState(value as Sort);
+    store("librarySort", value);
+  }
+  function view(asGrid: boolean) {
+    setGrid(asGrid);
+    store("libraryView", asGrid ? "grid" : "list");
+  }
   function all() {
-    select(full ? selected.filter((id) => !visible.includes(id)) : [...new Set([...selected, ...visible])]);
+    select(full ? selected.filter((id) => !noteIds.includes(id)) : [...new Set([...selected, ...noteIds])]);
   }
   useEffect(() => {
     function keys(e: KeyboardEvent) {
       if (task || e.target instanceof HTMLInputElement || document.querySelector('[role="menu"]')) return;
-      if (e.key === "Escape") {
-        select([]);
-        showImport(false);
-      }
+      if (e.key === "Escape") select([]);
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
         e.preventDefault();
         select(visible);
@@ -162,8 +266,8 @@ function App() {
     const x = e.clientX,
       y = e.clientY;
     const base = e.ctrlKey || e.metaKey ? selected : [];
-    const targets = [...document.querySelectorAll<HTMLElement>("[data-note]")].map((el) => ({
-      id: el.dataset.note ?? "",
+    const targets = [...document.querySelectorAll<HTMLElement>("[data-pick]")].map((el) => ({
+      id: el.dataset.pick ?? "",
       rect: el.getBoundingClientRect(),
     }));
     function draw(ev: globalThis.PointerEvent) {
@@ -200,14 +304,13 @@ function App() {
       return;
     }
     importing.current = true;
-    showImport(false);
     notify("");
-    const report = (msg: string) => setProgress(`${title} · ${msg}`);
+    const report = (msg: string) => setProgress(here ? `${title} · ${msg}` : msg);
     report("Reading files…");
     try {
-      notify(await upload(await items, here, folders, report));
+      notify(await upload(await items, here, folders, report), true);
     } catch (e) {
-      notify(e instanceof Error ? e.message : "Import failed.");
+      notify(e instanceof Error ? e.message : "Import failed.", true);
     } finally {
       importing.current = false;
       setProgress("");
@@ -234,6 +337,13 @@ function App() {
     let ghost: HTMLElement | null = null;
     let frame = 0;
     let last = e.nativeEvent;
+    // In the gallery the card sits under the pointer where it was grabbed, as if it were picked up.
+    const held = source.querySelector(".paper, .folder-icon")?.getBoundingClientRect();
+    const at = (v: number, lo = 0, size = 1) => Math.min(1, Math.max(0, (v - lo) / size));
+    const grab =
+      grid && held
+        ? [at(x, held.left, held.width) * 96, (at(y, held.top, held.height) * 96 * held.height) / held.width]
+        : [-14, -12];
     function track() {
       const { clientX, clientY } = last;
       const next = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>("[data-destination]") ?? null;
@@ -252,8 +362,9 @@ function App() {
       if (!moved.current && Math.hypot(ev.clientX - x, ev.clientY - y) < 6) return;
       moved.current = true;
       source.classList.add("moving");
-      ghost ??= dragGhost(source, items);
-      ghost.style.transform = `translate(${ev.clientX + 14}px, ${ev.clientY + 12}px)`;
+      if (items.length > 1) document.body.classList.add("moving-selection");
+      ghost ??= dragGhost(source, items, grid);
+      ghost.style.transform = `translate(${ev.clientX - (grab[0] ?? 0)}px, ${ev.clientY - (grab[1] ?? 0)}px)`;
       last = ev;
       cancelAnimationFrame(frame);
       track();
@@ -261,6 +372,7 @@ function App() {
     function stop() {
       cancelAnimationFrame(frame);
       source.classList.remove("moving");
+      document.body.classList.remove("moving-selection");
       ghost?.remove();
       hovered?.classList.remove("target");
       window.removeEventListener("pointermove", update);
@@ -282,7 +394,7 @@ function App() {
           select([]);
           notify("Moved");
         })
-        .catch((e) => notify(e.message))
+        .catch((e) => notify(e.message, true))
         .finally(refresh);
     }
     window.addEventListener("pointermove", update);
@@ -292,50 +404,72 @@ function App() {
     window.addEventListener("keydown", cancel);
   }
   async function exportPdf(n: NoteCard) {
-    notify("Preparing PDF…");
+    notify("Preparing PDF…", true);
     try {
       const data = await read<{ url: string; name: string }>(`/n/${n.id}/export`, {});
       download(`/n/${n.id}/${data.url}`, data.name);
       notify("");
     } catch {
-      notify("Couldn’t export the PDF. Try again.");
+      notify("Couldn’t export the PDF. Try again.", true);
     }
+  }
+  async function paint(folder: Directory, color: string) {
+    try {
+      await request(`${endpoint(folder)}/color`, { color });
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "Couldn’t change the color.", true);
+    }
+    await refresh();
   }
   function entry(item: Entry) {
     const note = isNote(item);
     const href = note ? `/n/${item.id}/` : folderUrl(item.id);
-    const checked = note && selected.includes(item.id);
+    const checked = selected.includes(item.id);
     const items = checked ? picked : [item];
-    const actions: Action[] = [
+    const many = items.length > 1;
+    const open: Action[] = [
       {
-        label: "Open",
+        label: note ? "Open" : "Open folder",
+        icon: note ? SquareArrowOutUpRight : FolderOpen,
         run: () => {
           if (note) location.href = href;
           else go(item.id);
         },
       },
     ];
+    if (note)
+      open.push({
+        label: "Open in new tab",
+        icon: SquareArrowOutUpRight,
+        run: () => window.open(href, "_blank", "noopener"),
+      });
+    open.push({ label: checked ? "Deselect" : "Select", icon: CircleCheck, run: () => toggle(item.id) });
+    const make: Action[] = [];
     if (note) {
-      actions.push(
-        { label: "Open in new tab", run: () => window.open(href, "_blank", "noopener") },
-        { label: checked ? "Deselect" : "Select", run: () => toggle(item.id) },
-      );
-      if (checked && picked.length > 1)
-        actions.push({ label: "Combine documents", run: () => setTask({ kind: "combine", items: picked }) });
-      actions.push(
-        { label: "Export PDF", run: () => void exportPdf(item) },
-        { label: "Copy pages", run: () => setTask({ kind: "copy", item }) },
-        { label: "Split by chapters", run: () => setTask({ kind: "split", item }) },
+      if (checked && pickedNotes.length > 1 && pickedNotes.length === picked.length)
+        make.push({ label: "Combine documents", icon: Layers, run: () => setTask({ kind: "combine", items: picked }) });
+      make.push(
+        { label: "Export PDF", icon: FileDown, run: () => void exportPdf(item) },
+        { label: "Copy pages", icon: Copy, run: () => setTask({ kind: "copy", item }) },
+        { label: "Split by chapters", icon: Scissors, run: () => setTask({ kind: "split", item }) },
       );
     }
-    actions.push(
-      { label: "Rename", run: () => setTask({ kind: "rename", item }) },
+    const organize: Action[] = [
+      { label: "Rename", icon: Pencil, run: () => setTask({ kind: "rename", item }) },
       {
-        label: items.length > 1 ? `Move ${items.length} notes` : "Move to…",
+        label: many ? `Move ${items.length} items` : "Move to…",
+        icon: FolderInput,
         run: () => setTask({ kind: "move", items }),
       },
-      { label: note ? "Delete note" : "Delete folder", run: () => setTask({ kind: "delete", item }) },
-    );
+    ];
+    const remove: Action[] = [
+      {
+        label: note ? "Delete note" : "Delete folder",
+        icon: Trash2,
+        danger: true,
+        run: () => setTask({ kind: "delete", item }),
+      },
+    ];
     const count = note
       ? item.pages
       : notes.filter((n) => n.folder === item.id).length + folders.filter((f) => f.parent === item.id).length;
@@ -344,27 +478,31 @@ function App() {
       <div
         key={item.id}
         className={`entry ${note ? "note" : "folder"} ${checked ? "chosen" : ""}`}
-        data-note={note ? item.id : undefined}
+        data-pick={item.id}
         data-destination={note ? undefined : item.id}
       >
-        <Actions actions={actions} name={item.name}>
-          {note && (
-            <button
-              type="button"
-              className="pick"
-              aria-label={`Select ${item.name}`}
-              aria-pressed={checked}
-              onClick={(e) => toggle(item.id, e.shiftKey)}
-            >
-              <span>{checked && <Check />}</span>
-            </button>
-          )}
+        <Actions
+          groups={[open, make, organize, remove]}
+          colors={note ? undefined : { value: item.color ?? "", set: (c) => void paint(item, c) }}
+          name={item.name}
+        >
+          <button
+            type="button"
+            className="pick"
+            aria-label={`Select ${item.name}`}
+            aria-pressed={checked}
+            onClick={(e) => toggle(item.id, e.shiftKey)}
+          >
+            <span>
+              <Check />
+            </span>
+          </button>
           <a
             href={href}
             draggable={false}
             onPointerDown={(e) => beginMove(e, items)}
             onKeyDown={(e) => {
-              if (note && e.key === " ") {
+              if (e.key === " ") {
                 e.preventDefault();
                 toggle(item.id, e.shiftKey);
               }
@@ -374,26 +512,24 @@ function App() {
                 e.preventDefault();
                 return;
               }
-              if (note && (e.shiftKey || e.ctrlKey || e.metaKey || picked.length)) {
+              // Ctrl, Cmd or Shift select; while picking, a plain click on a note toggles it and a folder still opens
+              if (e.shiftKey || e.ctrlKey || e.metaKey || (note && picked.length)) {
                 e.preventDefault();
                 toggle(item.id, e.shiftKey);
+                return;
               }
-              if (!note && !e.metaKey && !e.ctrlKey) {
+              if (!note) {
                 e.preventDefault();
                 go(item.id);
               }
             }}
           >
             {note ? (
-              <img draggable={false} className="thumb" loading="lazy" src={`${endpoint(item)}/thumb.png`} alt="" />
+              <span className="paper">
+                <img draggable={false} className="thumb" loading="lazy" src={`${endpoint(item)}/thumb.png`} alt="" />
+              </span>
             ) : (
-              <svg aria-hidden="true" className="folder-icon" viewBox="0 0 56 50">
-                <path fill="#4389df" d="M2 9a5 5 0 0 1 5-5h11c5 0 5 6 10 6h21a5 5 0 0 1 5 5v25H2Z" />
-                <path
-                  fill="#a2cdf7"
-                  d="M2 20a4 4 0 0 1 4-4h14c4 0 4-3 8-3h21a5 5 0 0 1 5 5v23a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5Z"
-                />
-              </svg>
+              <FolderArt color={item.color} />
             )}
             <div className="entry-name">
               {item.name}
@@ -422,16 +558,7 @@ function App() {
         Promise.resolve([...list].map((file) => ({ file, dirs: file.webkitRelativePath.split("/").slice(0, -1) }))),
       );
   }
-  const picker = (
-    <div className="flex flex-wrap gap-2 justify-center">
-      <button type="button" className="secondary" onClick={() => files.current?.click()}>
-        Choose files
-      </button>
-      <button type="button" className="secondary" onClick={() => directory.current?.click()}>
-        Choose folder
-      </button>
-    </div>
-  );
+  const empty = !term && ready && !subfolders.length && !rows.length && !progress;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the whole page accepts file drops alongside keyboard-accessible pickers.
     <div
@@ -454,26 +581,42 @@ function App() {
           <Search />
           <input
             type="search"
-            aria-label="Search library"
+            aria-label="Search notes and folders"
             placeholder="Search notes and folders"
             value={query}
             onChange={(e) => search(e.target.value)}
           />
         </label>
         <div className="flex items-center gap-2">
-          <button
-            className="primary"
-            type="button"
-            disabled={!!progress}
-            aria-expanded={importOpen}
-            onClick={() => showImport(!importOpen)}
-          >
-            <Upload />
-            Import
-          </button>
+          <Drop.Root>
+            <Drop.Trigger className="primary" disabled={!!progress}>
+              <Upload />
+              Import
+              <ChevronDown className="chevron" />
+            </Drop.Trigger>
+            <Drop.Portal>
+              <Drop.Content className="menu" align="end" sideOffset={6} collisionPadding={8}>
+                <Drop.Item className="item" onSelect={() => files.current?.click()}>
+                  <FileUp />
+                  Files…
+                </Drop.Item>
+                <Drop.Item className="item" onSelect={() => directory.current?.click()}>
+                  <FolderUp />
+                  Folder…
+                </Drop.Item>
+                <Drop.Separator className="separator" />
+                <p className="hint">
+                  PDF and Samsung Notes (.sdocx).
+                  <br />
+                  Or drop them anywhere on this page.
+                </p>
+              </Drop.Content>
+            </Drop.Portal>
+          </Drop.Root>
           <a href="/settings" className="icon" aria-label="Settings" title="Settings">
             <Settings />
           </a>
+          <AccountMenu account={account} />
         </div>
       </header>
       <input
@@ -498,85 +641,103 @@ function App() {
           e.target.value = "";
         }}
       />
-      <main onPointerDown={rectangle}>
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <nav className="flex flex-wrap items-center min-w-0" aria-label="Folder path">
-            {[null, ...path].map((f) => (
-              <div key={f?.id ?? "root"} className="crumb">
-                <button type="button" data-destination={f?.id ?? ""} onClick={() => go(f?.id ?? null)}>
-                  {f?.name ?? "Library"}
-                </button>
-                {(term || here !== (f?.id ?? null)) && <ChevronRight />}
-              </div>
-            ))}
-            {term && <span>Search results</span>}
-          </nav>
-          <div className="flex items-center gap-1 ml-auto">
-            <button type="button" className="quiet" onClick={() => setTask({ kind: "new" })}>
+      <main className={selected.length ? "picking" : undefined} onPointerDown={rectangle}>
+        <div className="toolbar">
+          {(here || term) && (
+            <nav aria-label="Folder path">
+              {[null, ...path].map((f) => (
+                <div key={f?.id ?? "root"} className="crumb">
+                  <button
+                    type="button"
+                    data-destination={f?.id ?? ""}
+                    aria-label={f ? undefined : "Library"}
+                    title={f ? undefined : "Library"}
+                    onClick={() => go(f?.id ?? null)}
+                  >
+                    {f ? f.name : <House />}
+                  </button>
+                  {(term || here !== (f?.id ?? null)) && <ChevronRight />}
+                </div>
+              ))}
+              {term && <span className="crumb">Search results</span>}
+            </nav>
+          )}
+          <div className="controls">
+            <button
+              type="button"
+              className="quiet"
+              aria-label="New folder"
+              title="New folder"
+              onClick={() => setTask({ kind: "new" })}
+            >
               <FolderPlus />
-              New folder
+              <span className="label">New folder</span>
             </button>
-            <button
-              type="button"
-              className="icon"
-              aria-pressed={!grid}
-              aria-label="List view"
-              title="List view"
-              onClick={() => {
-                setGrid(false);
-                store("libraryView", "list");
-              }}
-            >
-              <List />
-            </button>
-            <button
-              type="button"
-              className="icon"
-              aria-pressed={grid}
-              aria-label="Gallery view"
-              title="Gallery view"
-              onClick={() => {
-                setGrid(true);
-                store("libraryView", "grid");
-              }}
-            >
-              <LayoutGrid />
-            </button>
+            <Drop.Root>
+              <Drop.Trigger className="quiet sort" aria-label={`Sort: ${SORTS[sort]}`}>
+                <ArrowDownWideNarrow />
+                <span>{SORTS[sort]}</span>
+                <ChevronDown className="chevron" />
+              </Drop.Trigger>
+              <Drop.Portal>
+                <Drop.Content className="menu" align="end" sideOffset={4} collisionPadding={8}>
+                  <Drop.RadioGroup value={sort} onValueChange={setSort}>
+                    {Object.entries(SORTS).map(([value, label]) => (
+                      <Drop.RadioItem key={value} value={value} className="item">
+                        {label}
+                        <Drop.ItemIndicator className="tick">
+                          <Check />
+                        </Drop.ItemIndicator>
+                      </Drop.RadioItem>
+                    ))}
+                  </Drop.RadioGroup>
+                </Drop.Content>
+              </Drop.Portal>
+            </Drop.Root>
+            <fieldset className="segmented" aria-label="View">
+              <button
+                type="button"
+                className="icon"
+                aria-pressed={!grid}
+                aria-label="List view"
+                title="List view"
+                onClick={() => view(false)}
+              >
+                <List />
+              </button>
+              <button
+                type="button"
+                className="icon"
+                aria-pressed={grid}
+                aria-label="Gallery view"
+                title="Gallery view"
+                onClick={() => view(true)}
+              >
+                <LayoutGrid />
+              </button>
+            </fieldset>
           </div>
         </div>
-        {account.user && (
-          <div className="flex items-center gap-2 flex-wrap">
-            <a href="/account" className="muted text-sm wrap-anywhere">
-              {account.user.email} · {formatBytes(account.usage ?? 0)} of {formatBytes(account.quota ?? 0)}
-            </a>
-            <button type="button" className="quiet" onClick={() => void logout()}>
-              Log out
-            </button>
-          </div>
-        )}
-        {(importOpen || (!term && ready && !subfolders.length && !rows.length && !progress)) && (
+        {empty && (
           <div className="import">
             <CloudUpload />
-            <strong>Drop files or folders into {title}</strong>
+            <strong>{here ? `Drop files or folders into ${title}` : "Drop files or folders here"}</strong>
             <p>Samsung Notes (.sdocx) and PDF files</p>
-            {picker}
-          </div>
-        )}
-        {(progress || notice) && (
-          <div className="status" role="status">
-            <span>{progress || notice}</span>
-            {!progress && (
-              <button type="button" className="icon" aria-label="Dismiss" onClick={() => notify("")}>
-                <X />
+            <div className="flex flex-wrap gap-2 justify-center">
+              <button type="button" className="secondary" onClick={() => files.current?.click()}>
+                Choose files
               </button>
-            )}
+              <button type="button" className="secondary" onClick={() => directory.current?.click()}>
+                Choose folder
+              </button>
+            </div>
           </div>
         )}
-        {!ready && !notice && <p>Loading library…</p>}
+        {!ready && !notice && <p className="muted mt-8">Loading…</p>}
         {subfolders.length > 0 && (
           <section>
             <h2>Folders</h2>
-            <div className={grid ? "folders gallery" : "folders"}>{subfolders.map(entry)}</div>
+            <div className={grid ? "folders gallery" : "folders rows"}>{subfolders.map(entry)}</div>
           </section>
         )}
         {ready && term && !subfolders.length && !rows.length && (
@@ -584,45 +745,52 @@ function App() {
         )}
         {rows.length > 0 && (
           <section>
-            <div className="tools">
+            <div className="heading">
               <h2>
                 Notes <span className="muted">{rows.length}</span>
               </h2>
               <button type="button" className="select-all" onClick={all}>
                 {full ? "Deselect all" : "Select all"}
               </button>
-              <label className="sort">
-                <ArrowDownWideNarrow />
-                <select aria-label="Sort notes" value={sort} onChange={(e) => setSort(e.target.value)}>
-                  <option value="recent">Newest first</option>
-                  <option value="oldest">Oldest first</option>
-                  <option value="name">Name</option>
-                </select>
-              </label>
             </div>
-            <div className={grid ? (selected.length ? "tiles picking" : "tiles") : "rows"}>{rows.map(entry)}</div>
+            <div className={grid ? "tiles" : "rows"}>{rows.map(entry)}</div>
           </section>
         )}
       </main>
-      {picked.length > 0 && (
-        <div className="selection">
-          <strong>{picked.length} selected</strong>
-          <button type="button" className="quiet" onClick={() => setTask({ kind: "move", items: picked })}>
-            Move
-          </button>
-          <button
-            type="button"
-            className="primary"
-            disabled={picked.length < 2}
-            onClick={() => setTask({ kind: "combine", items: picked })}
-          >
-            Combine
-          </button>
-          <button type="button" className="icon" aria-label="Clear selection" onClick={() => select([])}>
-            <X />
-          </button>
-        </div>
-      )}
+      <div className="dock">
+        {(progress || notice) && (
+          <div className="toast" role="status">
+            <span>{progress || notice?.text}</span>
+            {!progress && (
+              <button type="button" className="icon" aria-label="Dismiss" onClick={() => notify("")}>
+                <X />
+              </button>
+            )}
+          </div>
+        )}
+        {picked.length > 0 && (
+          <div className="selection">
+            <strong>{picked.length} selected</strong>
+            <button type="button" className="quiet" onClick={() => setTask({ kind: "move", items: picked })}>
+              <FolderInput />
+              Move
+            </button>
+            <button
+              type="button"
+              className="primary"
+              disabled={pickedNotes.length < 2 || pickedNotes.length !== picked.length}
+              title={pickedNotes.length !== picked.length ? "Only notes can be combined" : undefined}
+              onClick={() => setTask({ kind: "combine", items: picked })}
+            >
+              <Layers />
+              Combine
+            </button>
+            <button type="button" className="icon" aria-label="Clear selection" onClick={() => select([])}>
+              <X />
+            </button>
+          </div>
+        )}
+      </div>
       {dropping && <div className="drop">Drop into {title}</div>}
       {box && <div className="marquee" style={{ left: box.x, top: box.y, width: box.width, height: box.height }} />}
       {task && (

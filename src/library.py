@@ -187,6 +187,10 @@ def _fresh_ids(page, seen, images_in, images_out):
     return page
 
 
+# The colors a folder can take, as the library draws them; "" is the default blue.
+FOLDER_COLORS = ("", "red", "orange", "yellow", "green", "teal", "purple", "pink", "gray")
+
+
 def folder_name(name, default="Folder"):
     if not isinstance(name, str):
         raise TypeError("a folder name is a string")
@@ -562,6 +566,18 @@ class Library:
                 return False
             folder.name = folder_name(name, folder.name)
             folder.save(update_fields=["name"])
+        return True
+
+    def color_folder(self, fid, owner_id, color):
+        """Sets a folder's color, one of FOLDER_COLORS or "" for the default. ValueError for any other value."""
+        if color not in FOLDER_COLORS:
+            raise ValueError("unknown folder color")
+        with transaction.atomic():
+            folder = self.owned_folder(fid, owner_id, for_update=True)
+            if folder is None:
+                return False
+            folder.color = color
+            folder.save(update_fields=["color"])
         return True
 
     def move_folder(self, fid, owner_id, parent_id):

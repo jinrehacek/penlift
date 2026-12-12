@@ -450,6 +450,19 @@ def test_folders_nest_and_hold_notes(lib, note, tmp_path):
     assert lib.json("POST", f"/api/folders/{term}/rename", {"name": "x"})[0] == 404
 
 
+def test_folder_colors(start, tmp_path, lib):
+    folder = lib.json("POST", "/api/folders", {"name": "Term"})[1]["id"]
+    assert lib.json("GET", "/api/folders")[1][0]["color"] == ""
+    assert lib.json("POST", f"/api/folders/{folder}/color", {"color": "teal"}) == (200, {"ok": True})
+    assert lib.json("GET", "/api/folders")[1][0]["color"] == "teal"
+    for bad in ("magenta", None, ["red"], "#ff0000"):
+        assert lib.json("POST", f"/api/folders/{folder}/color", {"color": bad})[0] == 400, bad
+    assert lib.json("POST", f"/api/folders/{folder}/color", {"color": ""}) == (200, {"ok": True})
+    assert lib.json("GET", "/api/folders")[1][0]["color"] == ""
+    bob = start(data=str(tmp_path / "data"), test_username=f"bob-{uuid.uuid4().hex}")
+    assert bob.json("POST", f"/api/folders/{folder}/color", {"color": "red"})[0] == 404
+
+
 def test_folders_are_per_user(start, tmp_path, lib, note):
     mine = lib.json("POST", "/api/folders", {"name": "Mine"})[1]["id"]
     bob = start(data=str(tmp_path / "data"), test_username=f"bob-{uuid.uuid4().hex}")
