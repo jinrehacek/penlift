@@ -8,6 +8,7 @@ responses share. It counts the bytes it writes per path, so aborted requests cou
 import contextlib
 import http.client
 import http.server
+import io
 import json
 import mimetypes
 import os
@@ -88,6 +89,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path.startswith("/n/") and self.upstream:
             return self.proxy(path)
         f = self.resolve(path)
+        if f is None and self.upstream:  # the rest of Penlift, so its editor works through this server too
+            return self.proxy(path)
         if f is None or not f.is_file():
             return self.reply(404, "text/plain", b"not found")
         size = f.stat().st_size
@@ -116,8 +119,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             conn.request("GET", self.path)
             r = conn.getresponse()
-            headers = {k: v for k, v in r.getheaders() if k.lower() in ("content-type", "cache-control")}
-            self.send(path, r.status, headers, int(r.getheader("Content-Length") or 0), r)
+            headers = {k: v for k, v in r.getheaders() if k.lower() in ("content-type", "cache-control", "set-cookie")}
+            length = r.getheader("Content-Length")
+            if length is None:  # chunked: Django streams its pages
+                body = r.read()
+                return self.send(path, r.status, headers, len(body), io.BytesIO(body))
+            self.send(path, r.status, headers, int(length), r)
         finally:
             conn.close()
 
@@ -162,12 +169,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def start(docs, port=0, index=None, upstream=None, network="local"):
+def start(docs, port=0, index=None, upstream=None, network="local", host="127.0.0.1"):
     """Serve in a background thread. docs maps a name to a file path; returns the server."""
     Handler.docs = {name: Path(p) for name, p in docs.items()}
     Handler.index, Handler.upstream = index, upstream
     network_set(network)
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server = http.server.ThreadingHTTPServer((host, port), Handler)
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server

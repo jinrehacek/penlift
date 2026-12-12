@@ -29,6 +29,7 @@ def main():
     ap.add_argument("work", type=Path)
     ap.add_argument("docs", nargs="+", help="name=path.pdf")
     ap.add_argument("--port", type=int, default=8790)
+    ap.add_argument("--also", action="append", default=[], help="another address to listen on, e.g. a tailnet IP")
     a = ap.parse_args()
     a.work.mkdir(parents=True, exist_ok=True)
     penlift = Penlift(a.work, a.port + 1)
@@ -58,7 +59,7 @@ def main():
             ("Poppler PNG", f"/page.html?mode=png&base={base}&sizes={sizes}"),
             ("PDF.js", f"/page.html?mode=pdfjs&pdf=/doc/{name}.pdf&sizes={sizes}"),
             ("PDF.js linearized", f"/page.html?mode=pdfjs&pdf=/doc/{name}.lin.pdf&sizes={sizes}"),
-            ("Penlift editor", f"http://localhost:{a.port + 1}{base}"),
+            ("Penlift editor", base),
         ]
         cells = " · ".join(f'<a href="{html.escape(u)}">{t}</a>' for t, u in links)
         rows.append(f"<li><b>{html.escape(name)}</b> ({k['pages']} pages, {k['mb']:.0f} MB): {cells}</li>")
@@ -75,9 +76,11 @@ def main():
 first page time and the last jump; the buttons jump through the book. Poppler images stay cached on the server after
 the first view, so the second Poppler visit shows the warm case.</p>
 <ul>{"".join(rows)}</ul>
-<p>Network for books and page images: {nets} (now <b id="net"></b>). The editor link is not throttled.</p>
+<p>Network for books and page images: {nets} (now <b id="net"></b>). It also slows the editor's page images.</p>
 {SCRIPT}"""
     rangeserve.start(served, a.port, index.encode(), upstream=penlift.url)
+    for host in a.also:
+        rangeserve.start(served, a.port, index.encode(), upstream=penlift.url, host=host)
     print(f"open http://localhost:{a.port}/", flush=True)
     try:
         threading.Event().wait()
