@@ -108,8 +108,6 @@ h2 {font-weight:650;font-size:15px}
 .entry.target {background:var(--selected);box-shadow:inset 0 0 0 2px var(--accent)}
 
 /* list view */
-.rows .entry:hover {background:var(--hover)}
-.rows .entry.chosen {background:var(--selected)}
 .rows .entry + .entry::before {content:"";position:absolute;top:0;left:52px;right:12px;border-top:1px solid var(--line)}
 .rows .entry:hover::before,.rows .entry:hover + .entry::before,.rows .chosen::before,.rows .chosen + .entry::before {display:none}
 .rows .entry a {padding:9px 0}
@@ -121,22 +119,14 @@ h2 {font-weight:650;font-size:15px}
 /* gallery view */
 .tiles,.gallery {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(176px,100%),1fr));gap:8px 12px}
 .tiles .entry,.gallery .entry {padding:10px 10px 12px}
-.tiles .entry:hover,.gallery .entry:hover {background:var(--hover)}
-.tiles .entry.chosen,.gallery .entry.chosen {background:var(--selected)}
 .tiles a,.gallery a {flex-direction:column;align-items:center;text-align:center;gap:10px;padding:0}
 .tiles .entry-body,.gallery .entry-body {align-items:flex-start}
 .tiles .paper {width:100%;aspect-ratio:37 / 50;border-radius:8px;transition:box-shadow .15s}
 .tiles .paper::after {content:"";position:absolute;inset:0;border-radius:inherit;background:transparent;transition:background .15s}
 .tiles .thumb {transition:filter .15s}
-.tiles .entry:hover .paper {box-shadow:var(--paper-shadow),0 10px 26px light-dark(#131c3426,#00000080)}
-.tiles .entry:hover .paper::after {background:linear-gradient(#00000038,#0000 34%)}
-/* hovering the select circle, or any note while picking, previews what selecting it looks like */
-.tiles .entry:has(.pick:hover) .thumb,.picking .tiles .entry:not(.chosen):hover .thumb {filter:blur(1.5px)}
-.tiles .entry:has(.pick:hover) .paper::after,.picking .tiles .entry:not(.chosen):hover .paper::after {background:color-mix(in srgb,var(--brand) 26%,#0000)}
 .tiles .chosen .paper {box-shadow:0 0 0 2.5px var(--accent),var(--paper-shadow)}
 .tiles .chosen .paper::after {background:color-mix(in srgb,var(--brand) 16%,#0000)}
 .gallery .folder-icon {width:96px;height:86px;margin:8px 0 2px}
-.gallery .folder:hover .folder-icon {filter:drop-shadow(0 6px 10px light-dark(#17294b33,#000000a6)) brightness(1.04)}
 .tiles .entry-name,.gallery .entry-name {width:100%;line-height:1.35}
 .tiles .kind,.tiles time {display:none}
 .tiles .pick,.gallery .pick,.tiles .more,.gallery .more {position:absolute;top:14px;z-index:1;width:36px;height:36px;min-height:0;border-radius:50%;background:transparent}
@@ -152,11 +142,20 @@ h2 {font-weight:650;font-size:15px}
 .gallery .pick {left:8px}
 .gallery .more {right:8px}
 @media(hover:hover) and (pointer:fine) {
+ .rows .entry:hover {background:var(--hover)}
+ .tiles .entry:hover,.gallery .entry:hover {background:var(--hover)}
+ .tiles .entry:hover .paper {box-shadow:var(--paper-shadow),0 10px 26px light-dark(#131c3426,#00000080)}
+ .tiles .entry:hover .paper::after {background:linear-gradient(#00000038,#0000 34%)}
+ /* hovering the select circle, or any note while picking, previews what selecting it looks like */
+ .tiles .entry:has(.pick:hover) .thumb,.picking .tiles .entry:not(.chosen):hover .thumb {filter:blur(1.5px)}
+ .tiles .entry:has(.pick:hover) .paper::after,.picking .tiles .entry:not(.chosen):hover .paper::after {background:color-mix(in srgb,var(--brand) 26%,#0000)}
+ .gallery .folder:hover .folder-icon {filter:drop-shadow(0 6px 10px light-dark(#17294b33,#000000a6)) brightness(1.04)}
  main:not(.picking) .entry:not(:hover,:focus-within) .pick,
  .tiles .entry:not(:hover,:focus-within) .more,
  .gallery .entry:not(:hover,:focus-within) .more {opacity:0}
  .rows .entry:not(:hover,:focus-within) .more {opacity:0}
 }
+.rows .entry.chosen,.tiles .entry.chosen,.gallery .entry.chosen {background:var(--selected)}
 
 /* menus */
 .menu,.selection,.toast,.sheet {color:var(--text);background:var(--raised);border:1px solid var(--edge);box-shadow:var(--shadow);border-radius:12px}

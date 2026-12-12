@@ -493,7 +493,8 @@ function App() {
                 e.preventDefault();
                 return;
               }
-              if (e.shiftKey || ((e.ctrlKey || e.metaKey) && note) || picked.length) {
+              // while picking, a click on a note toggles it; a folder still opens
+              if (e.shiftKey || (note && (e.ctrlKey || e.metaKey || picked.length))) {
                 e.preventDefault();
                 toggle(item.id, e.shiftKey);
                 return;
