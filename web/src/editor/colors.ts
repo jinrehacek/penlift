@@ -1,14 +1,15 @@
 // biome-ignore-all lint/style/useTemplate: code moved as is from editor.html
 import { $ } from "../common";
 import { applyToSelection } from "./edits";
+import { SUMMARY } from "./inkload";
 import { placePop } from "./panels";
-import { DEFAULT_COLORS, S } from "./state";
+import { DEFAULT_COLORS } from "./state";
 import { color, setColor } from "./tools";
 
 // ---------- swatches: the note's most used colours ----------
 export function buildSwatches() {
-  const seen = new Map<string, number>();
-  for (const p of S.INK.pages) for (const s of p.strokes) seen.set(s.color, (seen.get(s.color) || 0) + 1);
+  // counted on the server: most pages' strokes haven't arrived yet
+  const seen = new Map<string, number>(Object.entries(SUMMARY.colors));
   const cols = [...new Set([...[...seen].sort((a, b) => b[1] - a[1]).map((c) => c[0]), ...DEFAULT_COLORS])].slice(0, 6);
   USED = [...seen]
     .sort((a, b) => b[1] - a[1])

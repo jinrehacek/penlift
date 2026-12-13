@@ -3,6 +3,7 @@ import { formatBytes } from "../common";
 import { drop, keep, keptInfo, offlineSupported } from "../offline";
 import { NOTE_CACHE, NOTE_ID } from "../offline-keys";
 import { S, status } from "./state";
+import type { Ink, Meta } from "./types";
 
 const id = location.pathname.split("/")[2] ?? "";
 export const offlineHere = { available: false, kept: false };
@@ -14,7 +15,12 @@ export async function initKeep(library: boolean, bg: string) {
   const info = await keptInfo(id);
   offlineHere.kept = !!info;
   const v = new URL(bg, location.href).searchParams.get("v") ?? "";
-  if (info && info.v !== v && navigator.onLine) void keep(id, info.modified).catch(() => {});
+  if (!info || !navigator.onLine) return;
+  if (info.v !== v) void keep(id, info.modified).catch(() => {});
+  else {
+    const held = await caches.match("ink", { cacheName: NOTE_CACHE + id });
+    if (held?.headers.get("X-Ink-Version") !== S.META.version) void fetch("ink").catch(() => {});
+  }
 }
 
 export async function toggleKept() {
@@ -37,12 +43,26 @@ export async function toggleKept() {
   }
 }
 
-/** After the server took a save: the kept copy gets the same ink, so reading it offline later shows this session
- * and a save from it doesn't look like a change made elsewhere. `body` is the JSON the server took. */
-export function rememberSaved(body: string) {
+export async function cachedInk() {
+  if (!offlineSupported() || !NOTE_ID.test(id)) return null;
+  const held = await caches.match("ink", { cacheName: NOTE_CACHE + id });
+  return held ? ((await held.json()) as { meta: Meta; ink: Ink }) : null;
+}
+
+// A kept copy must stay complete. Apply the exact patch that landed, never the editor's empty placeholders.
+export async function rememberSaved(body: string, previous: string) {
   if (!offlineHere.kept) return;
-  const json = `{"meta":${JSON.stringify(S.META)},"ink":${body}}`;
-  void caches
-    .open(NOTE_CACHE + id)
-    .then((c) => c.put(`/n/${id}/ink`, new Response(json, { headers: { "Content-Type": "application/json" } })));
+  const held = await cachedInk();
+  if (!held || held.meta.version !== previous) {
+    await fetch("ink"); // the service worker refreshes the full copy
+    return;
+  }
+  const patch = JSON.parse(body) as Pick<Ink, "snap"> & { pages: Record<number, Ink["pages"][number]> };
+  Object.assign(held.ink.pages, patch.pages);
+  if ("snap" in patch) held.ink.snap = patch.snap;
+  const cache = await caches.open(NOTE_CACHE + id);
+  await cache.put(
+    "ink",
+    Response.json({ meta: S.META, ink: held.ink }, { headers: { "X-Ink-Version": S.META.version ?? "" } }),
+  );
 }

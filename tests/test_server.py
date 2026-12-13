@@ -5,6 +5,7 @@ token the way the pages do.
 """
 
 import base64
+import gzip
 import hashlib
 import http.client
 import io
@@ -339,6 +340,34 @@ def test_editor_page_and_ink(lib, note):
     assert lib.json("GET", "/api/notes")[1][0]["id"] == note
 
 
+def test_lazy_ink(lib, note):
+    base = f"/n/{note}/ink"
+    ink = lib.json("GET", base)[1]["ink"]
+    stroke = {"id": "a", "tool": "pen", "color": "#001176", "width": 6.8, "pts": [[1, 20, 0.5], [3, 9, 0.5]]}
+    ink["pages"][1].update(paper="#ffffff", strokes=[stroke] * 50, images=[{"file": "a.png"}])
+    version = lib.json("POST", base, ink)[1]["version"]
+    headers = {"If-Match": version}
+    outline = lib.json("GET", base + "/outline")[1]
+    assert outline["meta"] == lib.json("GET", base)[1]["meta"]
+    assert outline["ink"]["pages"] == [{}, {"paper": "#ffffff"}]
+    assert (outline["colors"], outline["tops"]) == ({"#001176": 50}, [[], [9] * 50])
+    url = base + "/pages"
+    r = lib.get(url + "?page=1", headers={**headers, "Accept-Encoding": "gzip"})
+    assert json.loads(gzip.decompress(r.data)) == ink["pages"][1]
+    for key in ("-1", "2", "x"):
+        assert lib.get(url + "?page=" + key, headers=headers).status in (400, 404)
+    for bad in ([], {}, {"2": {"strokes": []}}, {"0": {}}, {"-1": {}}, {"x": {}}):
+        assert lib.post(url, {"pages": bad}, headers=headers).status == 400
+    patch = {"pages": {"0": {"strokes": [stroke]}}, "snap": "lines"}
+    assert lib.post(url, patch).status == 409
+    status, saved = lib.json("POST", url, patch, headers)
+    assert status == 200 and saved["version"] != version
+    assert lib.get(url + "?page=1", headers=headers).status == 409
+    assert lib.post(url, {"pages": {"1": {"strokes": []}}}, headers=headers).status == 409
+    assert lib.json("GET", base)[1]["ink"] == {**ink, "pages": [patch["pages"]["0"], ink["pages"][1]], "snap": "lines"}
+    assert lib.json("GET", base + "/outline")[1]["colors"] == {"#001176": 51}
+
+
 def test_saving_over_a_newer_version_is_refused(lib, note):
     _, body = lib.json("GET", f"/n/{note}/ink")
     old, ink = body["meta"]["version"], body["ink"]
@@ -608,6 +637,9 @@ def test_note_routes_hide_other_users_notes(start, tmp_path, lib, note):
     routes = [
         ("GET", "/n/{}/", None),
         ("GET", "/n/{}/ink", None),
+        ("GET", "/n/{}/ink/outline", None),
+        ("GET", "/n/{}/ink/pages?page=0", None),
+        ("POST", "/n/{}/ink/pages", {}),
         ("GET", "/n/{}/textbox", None),
         ("GET", "/n/{}/chapters", None),
         ("GET", "/n/{}/bg.pdf", None),
@@ -1053,3 +1085,59 @@ def test_compose_caps_the_ink_it_builds(lib, note, monkeypatch):
     monkeypatch.setattr(library, "COMPOSE_INK_BYTES", 50_000)
     assert lib.json("POST", "/api/compose", {"parts": [{"note": note, "pages": [0] * 3}]})[0] == 200
     assert lib.json("POST", "/api/compose", {"parts": [{"note": note, "pages": [0] * 20}]})[0] == 400
+
+
+def test_editor_resumes_with_only_nearby_ink(lib, tmp_path):
+    """Requires the frontend build, Playwright and its Chromium browser."""
+    playwright = pytest.importorskip("playwright.sync_api")
+    nid = upload_pdf(lib, tmp_path, "Book", 40)
+    base = f"/n/{nid}/"
+    ink = lib.json("GET", base + "ink")[1]["ink"]
+    for i, page in enumerate(ink["pages"]):
+        page["strokes"] = [
+            {"id": f"s{i}", "tool": "pen", "color": "#001176", "width": 6, "alpha": 1, "pts": [[1, 2, 1], [3, 4, 1]]}
+        ]
+    assert lib.post(base + "ink", ink).status == 200
+    with playwright.sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        for start_page in (0, 20, 39):
+            tab = browser.new_page(viewport={"width": 1200, "height": 800})
+            tab.set_default_timeout(8000)
+            requests = []
+            tab.on(
+                "request",
+                lambda r, requests=requests: requests.append(r.url.split(base)[-1]) if base in r.url else None,
+            )
+            tab.add_init_script(
+                f'localStorage.setItem("pos:" + location.pathname, JSON.stringify({{page:{start_page},fy:0.1}}))'
+            )
+            tab.goto(f"http://127.0.0.1:{lib.port}{base}")
+            tab.wait_for_selector(f"#p{start_page + 1} .ink path", state="attached")
+            tab.wait_for_load_state("networkidle")
+            box = tab.locator(f"#p{start_page + 1}").bounding_box()
+            assert box["y"] <= 200 < box["y"] + box["height"]
+            loaded = [int(url.split("=")[1]) for url in requests if url.startswith("ink/pages?")]
+            assert loaded[0] == start_page and "ink" not in requests
+            assert len(set(loaded)) == len(loaded) and all(abs(i - start_page) <= 2 for i in loaded)
+            assert tab.locator(".ink path").count() == len(loaded)
+            tab.evaluate("document.getElementById('p10').scrollIntoView()")
+            tab.wait_for_selector("#p10 .ink path", state="attached")
+            if start_page == 39:
+                tab.locator("#setbtn").click()
+                tab.get_by_text("Keep offline", exact=True).click()
+                tab.wait_for_function("document.querySelector('#status').textContent.includes('opens without')")
+                tab.locator('[data-tool="pen"]').click()
+                tab.mouse.click(600, 400)
+                with tab.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/ink/pages")) as save:
+                    tab.keyboard.press("Control+s")
+                assert save.value.ok and list(save.value.request.post_data_json["pages"]) == ["9"]
+                pages = lib.json("GET", base + "ink")[1]["ink"]["pages"]
+                assert len(pages[9]["strokes"]) == 2 and pages[0] == ink["pages"][0]
+                tab.wait_for_function("document.querySelector('#status').textContent === 'saved'")
+                tab.context.set_offline(True)
+                tab.reload()
+                tab.wait_for_selector("#p40 .ink path", state="attached")
+                tab.evaluate("document.getElementById('p10').scrollIntoView()")
+                tab.wait_for_function("document.querySelectorAll('#p10 .ink path').length === 2")
+            tab.close()
+        browser.close()

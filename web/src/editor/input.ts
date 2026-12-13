@@ -4,6 +4,7 @@
 import { $ } from "../common";
 import { moveSelection, recordAdd, restorePage, sel, select, snapshot, soleImage, undoStack } from "./edits";
 import { areaShare, CORNERS, hitItem, hitTest, imagesOf, lassoIds, ptsAttr, resizedBox } from "./geometry";
+import { isLoaded } from "./inkload";
 import {
   appendStroke,
   live,
@@ -106,6 +107,11 @@ export function onDown(pi: number, e: PointerEvent) {
     if (gesture || touchNavigates(pi, e)) return touchDown(pi, e.pointerId, e.clientX, e.clientY);
   }
   if (drag) return; // one stroke at a time: a second pointer must not take it over
+  if (!isLoaded(pi)) {
+    // its strokes haven't arrived: an edit now would be lost when they do
+    status("this page's ink is still loading");
+    return;
+  }
   const erase = penErases(e);
   if (e.button !== 0 && !erase) return;
   const pg = pages[pi],

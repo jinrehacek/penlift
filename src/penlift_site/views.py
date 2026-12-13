@@ -16,6 +16,7 @@ from allauth.socialaccount.models import SocialAccount
 from django.conf import settings as django_settings
 from django.http import FileResponse, HttpResponse, HttpResponseRedirect, JsonResponse, StreamingHttpResponse
 from django.views.decorators.csrf import ensure_csrf_cookie
+from django.views.decorators.gzip import gzip_page
 from django.views.decorators.http import require_GET, require_POST
 
 import find as findmod
@@ -430,9 +431,7 @@ def ink(request, nid):
     return save_ink(request, nid) if request.method == "POST" else get_ink(request, nid)
 
 
-@require_GET
-@with_note
-def get_ink(request, note):
+def _ink_meta(request, note, version):
     # a scan's lighter viewing copy once it exists, at the resolution Settings picks (0: always the original). The
     # URL differs per file, so ranges of two files never mix; the version names the file for offline copies too.
     dpi = library(request).settings(request.user.pk).get("scanDpi", viewcopy.DPI)
@@ -440,17 +439,108 @@ def get_ink(request, note):
         bg = f"view.pdf?dpi={dpi}&v={note.bg_version}-{dpi}"
     else:
         bg = f"bg.pdf?v={note.bg_version}"
-    meta = {"name": note.name, "sizes": note.sizes, "library": note.library, "bg": bg, "version": note.version}
-    return json_response({"meta": meta, "ink": note.ink})
+    return {"name": note.name, "sizes": note.sizes, "library": note.library, "bg": bg, "version": version}
+
+
+def _snapshot(note):
+    # A save replaces the ink object. Keep its reference and version together, then serialize outside the lock.
+    with note.guard:
+        return note.ink, note.version
+
+
+@require_GET
+@with_note
+def get_ink(request, note):
+    ink, version = _snapshot(note)
+    response = json_response({"meta": _ink_meta(request, note, version), "ink": ink})
+    response["X-Ink-Version"] = version
+    return response
+
+
+@require_GET
+@gzip_page
+@with_note
+def ink_outline(request, note):
+    """Page layout, swatches and chapter counts without downloading paths or placed images."""
+    ink, version = _snapshot(note)
+    cached, summary = getattr(note, "_ink_summary", (None, None))
+    if summary is None or cached != version:
+        colors, tops, papers = {}, [], []
+        for page in ink["pages"]:
+            papers.append({"paper": page["paper"]} if page.get("paper") else {})
+            ys = []
+            for stroke in page["strokes"]:
+                color = stroke["color"]
+                colors[color] = colors.get(color, 0) + 1
+                ys.append(min((pt[1] for pt in stroke["pts"]), default=0))
+            tops.append(ys)
+        summary = {"ink": {**ink, "pages": papers}, "colors": colors, "tops": tops}
+        note._ink_summary = version, summary
+    return json_response({"meta": _ink_meta(request, note, version), **summary})
+
+
+def ink_pages(request, nid):
+    return save_ink_pages(request, nid) if request.method == "POST" else get_ink_page(request, nid)
+
+
+@require_GET
+@gzip_page
+@with_note
+def get_ink_page(request, note):
+    ink, version = _snapshot(note)
+    if request.headers.get("If-Match") != version:
+        return _conflict(version)
+    try:
+        index = int(request.GET.get("page", ""))
+    except ValueError:
+        return json_response({"error": "bad page"}, 400)
+    if not 0 <= index < len(ink["pages"]):
+        return not_found()
+    return json_response(ink["pages"][index])
+
+
+@post_api
+@with_note
+def save_ink_pages(request, note):
+    """Only replace edited pages. A concurrent write after the snapshot is caught by Note.save."""
+    patch = body_json(request)
+    ink, version = _snapshot(note)
+    if request.headers.get("If-Match") != version:
+        return _conflict(version)
+    pages = list(ink["pages"])
+    changes = patch["pages"]
+    if not isinstance(changes, dict) or not changes:
+        raise ValueError
+    for key, page in changes.items():
+        i = int(key)
+        if (
+            str(i) != key
+            or not 0 <= i < len(pages)
+            or not isinstance(page, dict)
+            or not isinstance(page.get("strokes"), list)
+        ):
+            raise ValueError
+        pages[i] = page
+    updated = {**ink, "pages": pages}
+    if "snap" in patch:
+        updated["snap"] = patch["snap"]
+    return _save(note, updated, version)
 
 
 @post_api
 @with_note
 def save_ink(request, note):
-    """Saves the editor's ink. With If-Match, only over the version the editor's ink came from: 409 otherwise."""
-    version = note.save(body_json(request), request.headers.get("If-Match"))
+    return _save(note, body_json(request), request.headers.get("If-Match"))
+
+
+def _conflict(version):
+    return json_response({"error": "the note changed elsewhere", "version": version}, 409)
+
+
+def _save(note, ink, expected):
+    version = note.save(ink, expected)
     if version is None:
-        return json_response({"error": "the note changed elsewhere", "version": note.version}, 409)
+        return _conflict(note.version)
     return json_response({"saved": True, "version": version})
 
 

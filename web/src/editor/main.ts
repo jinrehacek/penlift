@@ -11,6 +11,7 @@ import {
   deleteSelection,
   moveSelection,
   openSnapMenu,
+  pendingSave,
   redoStack,
   saveExplicit,
   sel,
@@ -20,16 +21,17 @@ import {
 } from "./edits";
 import { bindFind, closeFind, findOpen, findStep, openFind } from "./find";
 import { imagesOf } from "./geometry";
+import { ensure, openInk, VersionChanged } from "./inkload";
 import { shotDrop, shotInkChanged, shotQueueAdd } from "./inkshot";
 import { drag, onDown, onMove, onUp, PALM_MS, penLast, stopFling } from "./input";
 import { initKeep } from "./keep";
 import { HOME_ARROWS, keyScheme, keySheet, toolForKey } from "./keys";
 import { bindPanels, layoutPanels, OCC, toggleFocus } from "./panels";
 import { blankCanvas, dropBackground, openBackground } from "./pdf";
-import { liveInit, RAW, renderPage } from "./render";
+import { liveInit, RAW, renderInk } from "./render";
 import { el, pages, S, status, width } from "./state";
 import { addFav, applyMarkerLook, FAVS, loadSettings, markFav, openSettingsMenu, setTool, tool, useFav } from "./tools";
-import type { FitMode, Ink, Meta, Tool } from "./types";
+import type { FitMode, Tool } from "./types";
 import { guardLink } from "./unsaved";
 import {
   anchorAt,
@@ -45,9 +47,7 @@ import {
 } from "./zoom";
 
 async function init() {
-  const r = (await (await fetch("ink")).json()) as { ink: Ink; meta: Meta };
-  S.INK = r.ink;
-  S.META = r.meta;
+  await openInk();
   openBackground(S.META.bg);
   void initKeep(!!S.META.library, S.META.bg);
   S.PW = S.INK.page_w;
@@ -57,12 +57,44 @@ async function init() {
   document.title = S.META.name.replace(/\.ink\.json$/, "") + " – Penlift";
   const root = $("#pages"),
     jump = $<HTMLInputElement>("#jump");
+  const drawn = new Set<number>();
+  const showing = new Set<number>();
+  async function showInk(i: number) {
+    if (drawn.has(i) || showing.has(i)) return;
+    showing.add(i);
+    const version = S.META.version;
+    try {
+      await ensure(i);
+      if (pages[i].near) {
+        renderInk(i);
+        drawn.add(i);
+      }
+    } catch (error) {
+      if (!pages[i].near) return;
+      if (error instanceof VersionChanged) {
+        await pendingSave();
+        if (version === S.META.version) {
+          status("note changed elsewhere · reload to see the new ink", true);
+          return;
+        }
+      } else status("couldn't load ink on page " + (i + 1) + " · retrying");
+      setTimeout(
+        () => {
+          if (pages[i].near) void showInk(i);
+        },
+        error instanceof VersionChanged ? 0 : 3000,
+      );
+    } finally {
+      showing.delete(i);
+    }
+  }
   const io = new IntersectionObserver(
     (es) =>
       es.forEach((en) => {
-        const pg = pages.find((p) => p.div === en.target)!;
+        const pg = pages[Number(en.target.id.slice(1)) - 1];
         pg.near = en.isIntersecting;
         if (pg.near) {
+          void showInk(pg.i);
           sharpen(pg);
           if (!pg.shot) shotQueueAdd(pg);
         } else {
@@ -97,7 +129,6 @@ async function init() {
       gUi = el("g", {}, svg);
     div.appendChild(svg);
     root.appendChild(div);
-    io.observe(div);
     pages.push({ div, svg, gHl, gImg, gPen, gUi, h, i, dpi: 0, wpt: b[2] - b[0], near: false, under, img, gPaper });
     new MutationObserver((recs) => shotInkChanged(pages[i], recs)).observe(gPen, {
       childList: true,
@@ -113,7 +144,6 @@ async function init() {
       });
     svg.addEventListener("pointerup", (e) => onUp(i, e));
     svg.addEventListener("pointercancel", (e) => onUp(i, e));
-    renderPage(i);
   });
   jump.max = String(pages.length);
   jump.value = String(1);
@@ -142,7 +172,14 @@ async function init() {
       : "loaded · press ? for keyboard shortcuts",
   );
   loadTextbox();
-  requestAnimationFrame(resume);
+  requestAnimationFrame(() => {
+    const first = resume();
+    // Request the saved page before the observer can queue neighbours in DOM order.
+    first.near = true;
+    void showInk(first.i);
+    sharpen(first);
+    for (const pg of pages) io.observe(pg.div);
+  });
   initToc().then(() => {
     $("#tocbtn").classList.toggle("on", document.body.classList.contains("toc-open"));
     tocCurrent();
@@ -182,10 +219,11 @@ function resume() {
   try {
     at = JSON.parse(localStorage.getItem(placeKey()) || "null");
   } catch {}
-  if (!at || !(at.page > 0 || at.fy > 0)) return;
+  if (!at || !(at.page > 0 || at.fy > 0)) return pages[0];
   const pg = pages[Math.max(0, Math.min(pages.length - 1, at.page | 0))];
   const r = pg.div.getBoundingClientRect();
   scrollBy(0, r.top + Math.min(1, at.fy) * r.height - OCC.top - 4);
+  return pg;
 }
 // the width slider's change handler; typing a width in #wval calls it with the number
 function widthChanged(typed: unknown) {
@@ -437,4 +475,4 @@ addEventListener("keydown", (e) => {
   }
 });
 registerServiceWorker();
-init();
+init().catch(() => status("couldn't open the note · reload to try again", true));

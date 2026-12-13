@@ -48,6 +48,8 @@ urlpatterns = [
     re_path(r"^api/notes/(?P<nid>[A-Za-z0-9_-]+)/move$", views.move),
     re_path(NOTE + r"$", views.editor),
     re_path(NOTE + r"ink$", views.ink),
+    re_path(NOTE + r"ink/outline$", views.ink_outline),
+    re_path(NOTE + r"ink/pages$", views.ink_pages),
     re_path(NOTE + r"textbox$", views.textbox),
     re_path(NOTE + r"chapters$", views.chapters),
     re_path(NOTE + r"find$", views.find),

@@ -47,6 +47,16 @@ export interface Ink {
   [key: string]: unknown;
 }
 
+/** `ink/outline`: the note without its strokes. Pages carry only their paper; strokes come from `ink/pages`. */
+export interface InkOutline {
+  meta: Meta;
+  ink: Pick<Ink, "page_w" | "snap"> & { pages: Pick<InkPage, "paper">[] };
+  /** How many strokes use each colour. */
+  colors: Record<string, number>;
+  /** Per page, the top edge of each stroke in page units. */
+  tops: number[][];
+}
+
 export interface Meta {
   name: string;
   /** Page boxes in PDF points: [x0, y0, x1, y1]. */
