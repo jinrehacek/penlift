@@ -316,7 +316,8 @@ def upload(request):
     folder = request.headers.get("X-Folder") or None
     if folder is not None and lib.owned_folder(folder, request.user.pk) is None:
         return not_found(error="no such folder")
-    return json_response({"id": lib.upload(os.path.basename(name), request.body, request.user.pk, quota, folder)})
+    # the request itself, read straight to disk
+    return json_response({"id": lib.upload(os.path.basename(name), request, request.user.pk, quota, folder)})
 
 
 @post_api
