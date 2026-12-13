@@ -9,6 +9,7 @@ import {
   live,
   liveAdd,
   liveClear,
+  liveSample,
   liveStart,
   placeImage,
   RAW,
@@ -183,7 +184,7 @@ export function onDown(pi: number, e: PointerEvent) {
       width: width[tool],
       pts: [[x, y, p]],
     };
-    drag = { kind: "draw", pi, s, live: liveStart(pg, s) };
+    drag = { kind: "draw", pi, s, live: liveStart(pg, s, e) };
     liveAdd(drag);
   }
   if (drag)
@@ -245,6 +246,7 @@ export function onMove(pi: number, e: PointerEvent) {
       const s = drag.s;
       if (tool === "highlighter" && e.shiftKey) s.pts = [s.pts[0], [cx, cy, p]];
       else s.pts.push([cx, cy, p]);
+      liveSample(drag.live, ev);
     }
     liveAdd(drag);
   }

@@ -114,6 +114,13 @@ export interface LiveStroke {
   k: number;
   drawn: number;
   hl: boolean;
+  /** draws the line from the curve to the pen (pens only, not in ?ink=classic) */
+  ahead: boolean;
+  /** with a pen: extrapolates the reports a few ms ahead */
+  predict: ((p: { x: number; y: number }, t: number) => { x: number; y: number }) | null;
+  /** where the line ahead ends, in client px */
+  at: { x: number; y: number };
+  settle: number;
 }
 
 interface DragBase {

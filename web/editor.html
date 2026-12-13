@@ -193,6 +193,7 @@ body.fitw .page, body.fitp .page { margin-bottom: 4px; box-shadow: none; }
 .page svg image { pointer-events: none; }  /* hits are found by position; no native image drag */  /* highlights sit under the transparent text image: no blending needed */
 #live { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 5; }
 #live.hl { mix-blend-mode: multiply; }
+#livetip { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 5; overflow: visible; }
 #leavedlg { width: min(420px, calc(100vw - 32px)); padding: 18px 18px 14px; border: 1px solid var(--line); border-radius: 14px;
   background: var(--bar); color: var(--fg); box-shadow: 0 12px 40px rgba(0,0,0,.28); }
 #leavedlg::backdrop { background: rgba(0,0,0,.3); }
@@ -285,6 +286,7 @@ body.erasing svg { cursor: cell; }
   </form>
 </dialog>
 <canvas id="live"></canvas>
+<svg id="livetip"><line stroke-linecap="round"/></svg>
 <div id="pages"></div>
 <script type="module" src="/static/editor.js"></script>
 </body>

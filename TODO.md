@@ -35,6 +35,7 @@ On 2026-12-12 the VIOLET experiment changed 17 green strokes to purple in a 57-s
 
 ### Handwriting, reading and navigation
 
+- [ ] On the Galaxy Tab, compare the 1× live preview with the line ahead of the pen against `?ink=classic`, the old preview, with fast circles and small letters.
 - [ ] Reproduce the severe S Pen stalls in Brave on the Galaxy Tab. Test Wacom separately. Compare fast circles and small letters against Excalidraw and Krita. Measure stalls separately from jagged curves.
 - [ ] Replay identical samples through live preview, finished ink and PDF export. Keep the shape stable on pen lift and allow subtle pressure variation. Preserve imported Samsung pen styles.
 - [ ] Fix editor touch gestures, portrait toolbar wrapping and phone layouts. Keep occasional actions out of the main toolbar.
