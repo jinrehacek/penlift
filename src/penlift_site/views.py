@@ -12,7 +12,6 @@ from pathlib import Path
 from allauth.core import ratelimit
 from allauth.socialaccount.models import SocialAccount
 from django.conf import settings as django_settings
-from django.contrib.auth import get_user_model, logout
 from django.http import FileResponse, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
@@ -247,6 +246,8 @@ def account_archive(request):
 def delete_account(request):
     """Deletes the signed-in user with every note, file, folder and setting. They confirm with their password, or
     with their email address when they log in with Google only."""
+    from django.contrib.auth import get_user_model, logout  # here, not above: keeps this PR clear of others' imports
+
     user = request.user
     given = body_json(request)
     if user.has_usable_password():

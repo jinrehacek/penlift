@@ -56,13 +56,6 @@ COMPOSED = "note.bg.pdf"  # the `source` of a note made from other notes: it has
 STORED = ("note.ink.json", "note.ink.json.orig")  # plus the uploaded source.*: what counts against a quota
 
 
-def note_cache(bg, worker=None):
-    """A note's cache folder. A rebuilt background gets a fresh one, not old page images."""
-    st = os.stat(bg)
-    key = hashlib.sha256(f"{os.path.abspath(bg)}|{st.st_mtime_ns}|{st.st_size}".encode()).hexdigest()
-    return (worker.cache if worker else cache_root()) / "notes" / key
-
-
 class Note:
     """One ink file plus its background PDF; caches page images and text lines."""
 
@@ -73,7 +66,10 @@ class Note:
         self.bg = (
             os.path.join(os.path.dirname(path), "note.bg.pdf") if worker else inkmod.background_path(path, self.ink)
         )
-        self.cache = note_cache(self.bg, worker)
+        st = os.stat(self.bg)  # a rebuilt background gets a fresh cache, not old page images
+        key = hashlib.sha256(f"{os.path.abspath(self.bg)}|{st.st_mtime_ns}|{st.st_size}".encode()).hexdigest()
+        cache = worker.cache if worker else cache_root()
+        self.cache = cache / "notes" / key
         self.cache.mkdir(parents=True, exist_ok=True)
         self.export_dir = self.cache / "exports" if worker else Path(path).resolve().parent
         self.images = inkmod.images_dir(path)
@@ -149,6 +145,14 @@ class Note:
 
     def _export_path(self, parts):
         return str(self.export_dir / (" - ".join(safe_name(p) for p in [self.name, *parts]) + ".pdf"))
+
+
+def note_cache(bg, worker=None):
+    """The cache folder Note.__init__ gives the note with this background, for a note nobody has open. Keep the
+    two in step: the account deletion test fails if they differ."""
+    st = os.stat(bg)
+    key = hashlib.sha256(f"{os.path.abspath(bg)}|{st.st_mtime_ns}|{st.st_size}".encode()).hexdigest()
+    return (worker.cache if worker else cache_root()) / "notes" / key
 
 
 def copy_images(output, folder):
