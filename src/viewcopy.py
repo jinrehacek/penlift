@@ -16,8 +16,10 @@ import time
 import pikepdf
 from PIL import Image
 
-DPI = 150  # target resolution: the image's long side over the page's long side
-MIN_DPI = 200  # images below this stay as they are
+DPI = 150  # default target resolution: the image's long side over the page's long side
+DPIS = (150, 200)  # the choices in Settings; 200 keeps small print sharper but takes about 3x the CPU, because
+# the JPEG decoder shrinks only by 1/2, 1/4 or 1/8: on the 41-page scan, 25 MB and 13.7 s against 16 MB and 4.1 s
+MIN_RATIO = 4 / 3  # images below this many times the target stay as they are
 MIN_BYTES = 200_000  # small images aren't worth a re-encode
 QUALITY = 80
 MIN_SAVING = 0.3  # keep a copy only if it is this much smaller than the original
@@ -54,7 +56,7 @@ def make(src, dst, *, dpi=DPI, budget=CPU_BUDGET):
                 w, h = int(img.Width), int(img.Height)
                 raw = img.read_raw_bytes()
                 k = dpi / (max(w, h) / long_in)  # the scale that brings the image to dpi
-                if k * MIN_DPI > dpi or len(raw) < MIN_BYTES:
+                if k * MIN_RATIO > 1 or len(raw) < MIN_BYTES:
                     continue
                 size = (max(1, round(w * k)), max(1, round(h * k)))
                 try:

@@ -117,29 +117,29 @@ class Note:
         with path.open() as f:
             return json.load(f)
 
-    def view(self):
-        """The lighter copy of a scanned background the editor shows (see viewcopy.py), or None while it is being
-        made, or when it isn't worth making. The first call starts it in the background: the editor opens with the
-        original meanwhile, and the next visit gets the copy."""
-        path, none = self.cache / "view.pdf", self.cache / "view.none"
+    def view(self, dpi=viewcopy.DPI):
+        """The lighter copy of a scanned background the editor shows (see viewcopy.py), at one of viewcopy.DPIS, or
+        None while it is being made, or when it isn't worth making. The first call starts it in the background: the
+        editor opens with the original meanwhile, and the next visit gets the copy."""
+        path, none = self.cache / f"view-{dpi}.pdf", self.cache / f"view-{dpi}.none"
         if path.exists():
             with contextlib.suppress(OSError):
                 os.utime(path)  # in use: the cache purge keeps it
             return path
         if not none.exists() and _building(path):
-            threading.Thread(target=self._make_view, args=(path, none), daemon=True).start()
+            threading.Thread(target=self._make_view, args=(path, none, dpi), daemon=True).start()
         return None
 
-    def _make_view(self, path, none):
+    def _make_view(self, path, none, dpi):
         try:
             if self.worker:
-                with self.worker.task("view", self.id) as output:
+                with self.worker.task("view", self.id, dpi=dpi) as output:
                     kept = read_result(output)["kept"]
                     if kept:
                         (output / "view.pdf").replace(path)
             else:
                 part = path.with_name(f"view.{os.getpid()}.part")
-                kept = viewcopy.make(self.bg, part)["kept"]
+                kept = viewcopy.make(self.bg, part, dpi=dpi)["kept"]
                 if kept:
                     part.replace(path)
         except Exception:  # a failed copy only means the editor keeps the original

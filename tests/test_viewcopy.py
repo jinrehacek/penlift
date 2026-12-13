@@ -42,6 +42,13 @@ def test_scan_gets_a_lighter_copy_with_the_same_pages(tmp_path):
         assert pdf.is_linearized
 
 
+def test_sharper_copy_at_200_dpi(tmp_path):
+    src, dst = scan_pdf(str(tmp_path / "scan.pdf"), pages=1), str(tmp_path / "view.pdf")
+    assert viewcopy.make(src, dst, dpi=200)["kept"]
+    assert image_sizes(dst) == [(1653, 2339)]  # 200 DPI on an A4 page
+    assert geometry(dst) == geometry(src)
+
+
 def test_rotated_landscape_box_counts_the_long_sides(tmp_path):
     src, dst = scan_pdf(str(tmp_path / "scan.pdf"), size=(3508, 2480), pages=1), str(tmp_path / "view.pdf")
     with pikepdf.open(src, allow_overwriting_input=True) as pdf:

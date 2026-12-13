@@ -484,6 +484,7 @@ async function settings(): Promise<void> {
     unsaved?: string;
     markerHidesPaper?: boolean;
     writeLike?: string;
+    scanDpi?: number;
     keys?: string;
     clearSides?: boolean;
     clearEnds?: boolean;
@@ -504,6 +505,14 @@ async function settings(): Promise<void> {
       <label class="check"><input type="radio" name="writeLike" value="concepts"> Write like Concepts</label>
       <p class="small indent">Pressure changes the width by at most 12% either way, so lines look even.</p>
       <p class="small indent">Applies to new strokes. Strokes already written, and strokes from Samsung Notes, keep their look.</p>
+      <h2>Scanned PDFs</h2>
+      <label class="check"><input type="radio" name="scanDpi" value="150"> Show a 150 DPI copy</label>
+      <p class="small indent">Opens and turns pages fastest. Small print looks a little soft when you zoom in.</p>
+      <label class="check"><input type="radio" name="scanDpi" value="200"> Show a 200 DPI copy</label>
+      <p class="small indent">Sharper small print, for about one and a half times the download.</p>
+      <label class="check"><input type="radio" name="scanDpi" value="0"> Show the original</label>
+      <p class="small indent">Full resolution. Pages of a big scan can take seconds to appear.</p>
+      <p class="small indent">Applies to notes made from scans. Penlift makes the copy the first time you open the note, so that first visit shows the original. Export and search always use the original.</p>
       <h2>Highlighter</h2>
       <label class="check"><input type="checkbox" name="markerHidesPaper"> Highlights cover the paper's dots and lines</label>
       <p class="small indent">Also in exported PDFs. Off: Samsung's look, the paper shows through.</p>
@@ -531,12 +540,15 @@ async function settings(): Promise<void> {
     `input[name=writeLike][value="${current.writeLike === "concepts" ? "concepts" : "samsung"}"]`,
     form,
   ).checked = true;
+  const dpi = [150, 200, 0].includes(current.scanDpi ?? 150) ? (current.scanDpi ?? 150) : 150;
+  $<HTMLInputElement>(`input[name=scanDpi][value="${dpi}"]`, form).checked = true;
   $<HTMLInputElement>(`input[name=keys][value="${current.keys === "home" ? "home" : "standard"}"]`, form).checked =
     true;
   form.onsubmit = (e) => e.preventDefault();
   form.onchange = async (e) => {
     const input = e.target as HTMLInputElement;
-    const value = input.type === "checkbox" ? input.checked : input.value;
+    const value =
+      input.type === "checkbox" ? input.checked : input.name === "scanDpi" ? Number(input.value) : input.value;
     message("");
     if (await updateSettings({ [input.name]: value })) message("Saved.", "ok");
     else message("Couldn't save. Check your connection and try again.");
