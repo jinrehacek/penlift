@@ -1,6 +1,7 @@
 // Login, signup, email verification, password reset, the account page and settings. One page, routed by its path.
 // Everything goes through django-allauth's JSON API for browsers; codes arrive by email and are typed in here,
-// so an installed app never has to follow a link that opens in another browser.
+// so an installed app never has to follow a link that opens in another browser. "Continue with Google" leaves
+// for Google and comes back to /login, which finishes the login or says what went wrong.
 import { $, clearCaches, csrf, formatBytes, logout, type Me, me, UNSAVED_DEFAULT, updateSettings } from "./common";
 
 const API = "/_allauth/browser/v1";
@@ -17,7 +18,12 @@ interface Flow {
 interface ApiResponse {
   status: number;
   errors?: ApiError[];
-  data?: { flows?: Flow[]; user?: { email: string }; account?: { is_open_for_signup?: boolean } };
+  data?: {
+    flows?: Flow[];
+    user?: { email: string };
+    account?: { is_open_for_signup?: boolean };
+    socialaccount?: { providers?: { id: string }[] };
+  };
   meta?: { is_authenticated?: boolean };
 }
 
@@ -37,6 +43,96 @@ async function api(method: string, path: string, body?: object): Promise<ApiResp
 
 const pending = (r: ApiResponse, id: string): boolean => !!r.data?.flows?.some((f) => f.id === id && f.is_pending);
 const loggedIn = (r: ApiResponse): boolean => r.status === 200 && !!r.meta?.is_authenticated;
+
+// The server's login options; the login and signup pages both ask.
+let config: Promise<ApiResponse> | undefined;
+const getConfig = (): Promise<ApiResponse> => {
+  config ??= api("GET", "/config");
+  return config;
+};
+const hasGoogle = (c: ApiResponse): boolean => !!c.data?.socialaccount?.providers?.some((p) => p.id === "google");
+
+// "Keep me logged in" has to survive the trip to Google and back.
+const REMEMBER = "penlift.remember";
+function stash(remember: boolean): void {
+  try {
+    sessionStorage.setItem(REMEMBER, remember ? "1" : "0");
+  } catch {}
+}
+function unstash(): boolean {
+  try {
+    const value = sessionStorage.getItem(REMEMBER) === "1";
+    sessionStorage.removeItem(REMEMBER);
+    return value;
+  } catch {
+    return false;
+  }
+}
+
+async function rememberLogin(remember: boolean): Promise<void> {
+  await fetch("/api/account/remember", {
+    method: "POST",
+    headers: { "X-CSRFToken": csrf() },
+    body: JSON.stringify({ remember }),
+  });
+}
+
+const GOOGLE_ERRORS: Record<string, string> = {
+  signup_closed: "This server isn't taking new accounts. Ask whoever runs it to open signups.",
+  cancelled: "Google sign-in was cancelled.",
+};
+
+const G_LOGO = `<svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>`;
+
+/** Adds "Continue with Google" above the page's form, when the server has it. Google comes back to /login. */
+async function offerGoogle(remember?: HTMLInputElement): Promise<void> {
+  if (!hasGoogle(await getConfig())) return;
+  const form = $<HTMLFormElement>("#view form");
+  const box = document.createElement("div");
+  box.innerHTML = `<button class="google" type="button">${G_LOGO}<span>Continue with Google</span></button><div class="or"><span>or</span></div>`;
+  form.before(box);
+  $("button.google", box).onclick = () => {
+    stash(remember?.checked ?? false);
+    const back = new URLSearchParams({ next: next(), via: "google" });
+    const post = document.createElement("form");
+    post.method = "POST";
+    post.action = `${API}/auth/provider/redirect`;
+    const fields = {
+      provider: "google",
+      process: "login",
+      callback_url: `/login?${back}`,
+      csrfmiddlewaretoken: csrf(),
+    };
+    for (const [name, value] of Object.entries(fields)) {
+      const input = document.createElement("input");
+      input.type = "hidden";
+      input.name = name;
+      input.value = value;
+      post.append(input);
+    }
+    document.body.append(post);
+    post.submit();
+  };
+}
+
+/** Back from Google: log in to where we were going, or say why it didn't work. Returns true when leaving. */
+async function returnFromGoogle(): Promise<boolean> {
+  const params = new URLSearchParams(location.search);
+  if (params.get("via") !== "google") return false;
+  const error = params.get("error");
+  params.delete("via");
+  params.delete("error");
+  params.delete("error_process");
+  history.replaceState(null, "", `/login${params.size ? `?${params}` : ""}`);
+  const remember = unstash();
+  if (!error && loggedIn(await api("GET", "/auth/session"))) {
+    await rememberLogin(remember);
+    location.href = next();
+    return true;
+  }
+  message(GOOGLE_ERRORS[error ?? ""] ?? "Signing in with Google didn't work. Try again.");
+  return false;
+}
 
 /** Where to go after logging in: the page that sent us here, if it is one of ours. */
 function next(): string {
@@ -113,17 +209,15 @@ async function login(): Promise<void> {
     </form>
     <div class="links"><a href="/reset" data-go>Forgot your password?</a><a href="/signup" data-go id="signup" hidden>Create an account</a></div>`);
   wireLinks();
-  void api("GET", "/config").then((c) => {
+  if (await returnFromGoogle()) return;
+  void getConfig().then((c) => {
     if (c.data?.account?.is_open_for_signup) $("#signup").hidden = false;
   });
+  void offerGoogle($<HTMLInputElement>("input[name=remember]"));
   onSubmit(async (data) => {
     const r = await api("POST", "/auth/login", { email: field(data, "email"), password: String(data.get("password")) });
     if (loggedIn(r) || r.status === 409) {
-      await fetch("/api/account/remember", {
-        method: "POST",
-        headers: { "X-CSRFToken": csrf() },
-        body: JSON.stringify({ remember: data.get("remember") === "on" }),
-      });
+      await rememberLogin(data.get("remember") === "on");
       location.href = next();
     } else if (pending(r, "verify_email")) go(`/verify${location.search}`);
     else errors(r);
@@ -143,6 +237,7 @@ async function signup(): Promise<void> {
     </form>
     <div class="links"><a href="/login" data-go>I have an account</a></div>`);
   wireLinks();
+  void offerGoogle();
   onSubmit(async (data) => {
     const r = await api("POST", "/auth/signup", {
       email: field(data, "email"),
@@ -261,7 +356,8 @@ async function privacy(): Promise<void> {
     ${
       info.accounts
         ? `<h2>Account</h2><p>Penlift stores your email address and a password hash. The server’s email provider delivers verification and reset codes.</p>
-    ${info.user ? '<a class="secondary" href="/api/account/archive" download>Download my data</a><p class="small">The ZIP includes your email, preferences, folder list, originals and ink. Keep it private.</p>' : ""}`
+    <p>If you continue with Google, Google tells Penlift your email address and your Google account ID, and Penlift stores both. It asks Google for nothing else and never sees your Google password.</p>
+    ${info.user ? '<a class="secondary" href="/api/account/archive" download>Download my data</a><p class="small">The ZIP includes your email, linked Google account, preferences, folder list, originals and ink. Keep it private.</p>' : ""}`
         : ""
     }
     <h2>This device</h2>
@@ -280,18 +376,28 @@ async function account(): Promise<void> {
   }
   const used = info.usage ?? 0;
   const quota = info.quota ?? 1;
+  const hasPassword = info.user.password !== false;
+  const google = info.user.providers?.includes("google")
+    ? '<div class="row"><span class="small">Logs in with</span><b>Google</b></div>'
+    : "";
   const view = show(`${preferences("Account", true)}
-    <div class="row"><span class="small">Email</span><b id="email"></b></div>
+    <div class="row"><span class="small">Email</span><b id="email"></b></div>${google}
     <h2>Storage</h2>
     <div class="bar"><span></span></div>
     <div class="row small"><span id="used"></span><span id="quota"></span></div>
     <p class="small">Uploaded files and your ink count. Page images and exported PDFs don't.</p>
     <hr>
-    <h2>Change password</h2>
+    ${
+      hasPassword
+        ? `<h2>Change password</h2>
     <form>
-      <label for="current">Current password</label><input id="current" name="current" type="password" autocomplete="current-password" required>
+      <label for="current">Current password</label><input id="current" name="current" type="password" autocomplete="current-password" required>`
+        : `<h2>Set a password</h2>
+    <p class="small">You log in with Google. A password lets you log in with your email as well.</p>
+    <form>`
+    }
       <label for="password">New password</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="10" required>
-      <button class="primary">Change password</button>
+      <button class="primary">${hasPassword ? "Change password" : "Set password"}</button>
       <p id="msg" class="msg"></p>
     </form>
     <div class="actions"><a href="/admin/" id="admin" hidden>Admin</a>
@@ -305,13 +411,20 @@ async function account(): Promise<void> {
   $("#admin", view).hidden = !info.user.admin;
   $("#logout", view).onclick = () => void logout();
   onSubmit(async (data) => {
-    const r = await api("POST", "/account/password/change", {
-      current_password: String(data.get("current")),
-      new_password: String(data.get("password")),
-    });
-    if (r.status === 200) {
+    const r = await api(
+      "POST",
+      "/account/password/change",
+      hasPassword
+        ? { current_password: String(data.get("current")), new_password: String(data.get("password")) }
+        : { new_password: String(data.get("password")) },
+    );
+    if (r.status === 200 && hasPassword) {
       $<HTMLFormElement>("form").reset();
       message("Password changed.", "ok");
+    } else if (r.status === 200) {
+      who = undefined; // the page now shows "Change password"
+      await account();
+      message("Password set. You can log in with your email and this password too.", "ok");
     } else errors(r);
   });
 }

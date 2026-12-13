@@ -158,6 +158,10 @@ async function render(pg: Page, dpi: number) {
     cv.className = "bg";
     cv.width = Math.floor(viewport.width);
     cv.height = Math.floor(viewport.height);
+    // Make the context with alpha first: PDF.js asks for an opaque one (alpha: false), and the transparent
+    // background then comes out black wherever the page draws nothing. A canvas keeps its first context, so
+    // PDF.js gets this one back.
+    cv.getContext("2d", { alpha: true });
     task = page.render({ canvas: cv, viewport, background: "rgba(0,0,0,0)" });
     task.onContinue = (next: () => void) => afterInput(next); // yield to the pen between slices
     pg.task = task;

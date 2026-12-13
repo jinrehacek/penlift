@@ -13,13 +13,13 @@ IMPLICIT_USER = "penlift"  # the one user that owns everything while accounts ar
 # With accounts on, these answer without a login: the login pages and their API, and the files every page loads.
 PUBLIC = re.compile(
     r"^/(?:(?:login|signup|verify|reset|privacy)$"
-    r"|_allauth/|admin/|static/"
+    r"|_allauth/|accounts/|admin/|static/"
     r"|icon\.svg$|icon-(?:192|512|maskable)\.png$|manifest\.webmanifest$|sw\.js$"
     r"|api/account$)"
 )
 # These paths exist only while accounts are on.
 ACCOUNTS_ONLY = re.compile(
-    r"^/(?:(?:login|signup|verify|reset|account|api/account/(?:archive|remember))$|_allauth/|admin/)"
+    r"^/(?:(?:login|signup|verify|reset|account|api/account/(?:archive|remember))$|_allauth/|accounts/|admin/)"
 )
 
 
