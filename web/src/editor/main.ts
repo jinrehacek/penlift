@@ -24,6 +24,7 @@ import { shotDrop, shotInkChanged, shotQueueAdd } from "./inkshot";
 import { drag, onDown, onMove, onUp, PALM_MS, penLast, stopFling } from "./input";
 import { initKeep } from "./keep";
 import { HOME_ARROWS, keyScheme, keySheet, toolForKey } from "./keys";
+import { loadFailed, loadingName } from "./loading";
 import { bindPanels, layoutPanels, OCC, toggleFocus } from "./panels";
 import { blankCanvas, dropBackground, openBackground } from "./pdf";
 import { liveInit, RAW, renderPage } from "./render";
@@ -55,6 +56,7 @@ async function init() {
   guardLink($<HTMLAnchorElement>("#home"));
   loadSettings();
   document.title = S.META.name.replace(/\.ink\.json$/, "") + " – Penlift";
+  loadingName(S.META.name.replace(/\.ink\.json$/, ""));
   const root = $("#pages"),
     jump = $<HTMLInputElement>("#jump");
   const io = new IntersectionObserver(
@@ -437,4 +439,7 @@ addEventListener("keydown", (e) => {
   }
 });
 registerServiceWorker();
-init();
+init().catch((e) => {
+  console.error("init", e);
+  loadFailed();
+});
