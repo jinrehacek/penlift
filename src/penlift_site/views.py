@@ -15,6 +15,7 @@ from django.http import FileResponse, HttpResponse, HttpResponseRedirect, JsonRe
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 
+import find as findmod
 import ink as inkmod
 import snap as snapmod
 from library import ID, MAX_UPLOAD, STORED, BadUpload, QuotaExceeded, safe_name
@@ -412,6 +413,17 @@ def get_ink(request, note):
 def save_ink(request, note):
     note.save(body_json(request))
     return json_response({"saved": True})
+
+
+@require_GET
+@with_note
+def find(request, note):
+    """Where the query occurs in the note's PDF text: page, line boxes in PDF points and a snippet per hit."""
+    query = request.GET.get("q", "")
+    if not query.strip() or len(query) > findmod.MAX_QUERY:
+        return json_response({"error": "bad query"}, 400)
+    hits, more = findmod.search(note.words(), query)
+    return json_response({"hits": hits, "more": more})
 
 
 @require_GET

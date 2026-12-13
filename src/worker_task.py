@@ -151,6 +151,10 @@ def perform(op, note, output, args, poppler, archive_limits):
         if not result["kept"]:
             (output / "view.pdf").touch()  # every output must exist; an empty one means no copy
         return result
+    if op == "words":
+        import find
+
+        return {"pages": find.extract(bg, output / "words.tsv", executable=poppler["pdftotext"])}
     if op == "sizes":
         import pikepdf
 

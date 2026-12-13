@@ -29,6 +29,7 @@ OUTPUTS = {
     "sizes": ("result.json",),
     "lines": ("result.json",),
     "view": ("result.json", "view.pdf"),
+    "words": ("result.json", "words.tsv"),
     "chapters": ("result.json",),
     "export": ("result.json", "export.pdf"),
 }
@@ -190,7 +191,7 @@ class LocalWorker:
                     shutil.rmtree(entry.path, ignore_errors=True)
 
     def _run(self, op, note, output, args):
-        programs = {"import": ["pdftocairo"], "compose": ["pdftocairo"], "lines": ["pdftotext"]}
+        programs = {"import": ["pdftocairo"], "compose": ["pdftocairo"], "lines": ["pdftotext"], "words": ["pdftotext"]}
         poppler = {}
         for name in programs.get(op, ()):
             if not (exe := shutil.which(name)):
