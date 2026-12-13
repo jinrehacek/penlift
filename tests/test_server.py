@@ -375,6 +375,32 @@ def test_background_pdf_in_ranges(lib, note):
     assert ranged("pages=1").status == 200
 
 
+def test_scans_get_a_lighter_viewing_copy(lib, note, tmp_path):
+    from test_viewcopy import scan_pdf
+
+    pdf = scan_pdf(str(tmp_path / "scan.pdf"))
+    r = lib.post("/api/upload", Path(pdf).read_bytes(), headers={"X-Filename": "scan.pdf"})
+    scan = json.loads(r.data)["id"]
+    assert lib.json("GET", f"/n/{scan}/ink")[1]["meta"]["bg"].startswith("bg.pdf?v=")  # meanwhile: the original
+    for _ in range(100):  # made in the background
+        bg = lib.json("GET", f"/n/{scan}/ink")[1]["meta"]["bg"]
+        if bg.startswith("view.pdf"):
+            break
+        time.sleep(0.1)
+    assert bg.startswith("view.pdf?v=")
+    view, original = lib.get(f"/n/{scan}/{bg}"), lib.get(f"/n/{scan}/bg.pdf")
+    assert view.status == 200 and len(view.data) < len(original.data) / 2
+    with pikepdf.open(io.BytesIO(view.data)) as a, pikepdf.open(io.BytesIO(original.data)) as b:
+        assert [p.mediabox for p in a.pages] == [p.mediabox for p in b.pages]
+    r = lib.request("GET", f"/n/{scan}/{bg}", headers={"Range": "bytes=0-99"})
+    assert (r.status, r.data) == (206, view.data[:100])
+    # a text PDF gets none
+    lib.get(f"/n/{note}/ink")
+    time.sleep(0.5)
+    assert lib.json("GET", f"/n/{note}/ink")[1]["meta"]["bg"].startswith("bg.pdf?v=")
+    assert lib.get(f"/n/{note}/view.pdf").status == 404
+
+
 def test_snapping(lib, note):
     ink = lib.json("GET", f"/n/{note}/ink")[1]["ink"]
     stroke = {
@@ -526,6 +552,7 @@ def test_note_routes_hide_other_users_notes(start, tmp_path, lib, note):
         ("GET", "/n/{}/textbox", None),
         ("GET", "/n/{}/chapters", None),
         ("GET", "/n/{}/bg.pdf", None),
+        ("GET", "/n/{}/view.pdf", None),
         ("GET", "/n/{}/" + export, None),
         ("GET", "/api/notes/{}/thumb.png", None),
         ("POST", "/n/{}/ink", {**ink, "pages": []}),

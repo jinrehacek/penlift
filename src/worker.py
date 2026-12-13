@@ -28,6 +28,7 @@ OUTPUTS = {
     "compose": ("result.json", "note.bg.pdf", "thumb.png"),
     "sizes": ("result.json",),
     "lines": ("result.json",),
+    "view": ("result.json", "view.pdf"),
     "chapters": ("result.json",),
     "export": ("result.json", "export.pdf"),
 }
