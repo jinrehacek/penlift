@@ -52,6 +52,17 @@ The web port listens on `127.0.0.1:8765` only. Put an HTTPS reverse proxy in fro
 
 Signups start closed. Open them in the admin at `/admin/` under "Server settings", and change a user's storage quota (500 MB by default) on their page there. New users confirm their email with a code that Penlift mails them. Without `PENLIFT_SMTP_URL` the mail goes to the log instead (`docker compose logs web`), which is enough for a server only you use.
 
+#### Continue with Google
+
+People can also sign up and log in with their Google account. Google confirms their address, so they don't need an emailed code, and the server doesn't need SMTP for them. New Google accounts follow the same signup switch as email signups.
+
+1. In the [Google Cloud console](https://console.cloud.google.com/auth/clients), create a project, then an OAuth client of type "Web application".
+2. Add the authorized redirect URI `https://YOUR-HOST/accounts/google/login/callback/`, with the port if the address has one.
+3. Under "Audience", set the app to "In production". In "Testing", only the test users listed there can log in. Penlift asks only for the email address, so Google doesn't need to review the app.
+4. Put the client ID and secret in `.env` as `PENLIFT_GOOGLE_CLIENT_ID` and `PENLIFT_GOOGLE_CLIENT_SECRET`, and run `docker compose up -d`.
+
+Someone who already has an account with the same address is logged into that account. If they never confirmed the address, Penlift deletes the account's password first, so whoever typed in the address can't log in to it.
+
 The first admin takes over the notes that were already in `./data` from single-user mode.
 
 A Caddy site block for the server:
@@ -67,6 +78,7 @@ notes.example.com {
 | `POSTGRES_PASSWORD` | Database password. Compose refuses to start without it. |
 | `PENLIFT_ACCOUNTS` | `on` (Compose's default) for signup and login, `off` for one user without a login |
 | `PENLIFT_SMTP_URL` | `smtp://user:password@host:587` (STARTTLS) or `smtps://user:password@host:465`. Without it, mail goes to the log. |
+| `PENLIFT_GOOGLE_CLIENT_ID`, `PENLIFT_GOOGLE_CLIENT_SECRET` | A Google OAuth client. Adds "Continue with Google" to the login and signup pages. |
 | `PENLIFT_EMAIL_FROM` | Sender of account mail, for example `Penlift <penlift@example.com>` |
 | `PENLIFT_ALLOWED_HOSTS` | Comma-separated host names to answer to. Default: any. |
 | `PENLIFT_SECURE_COOKIES` | `off` to allow logins over plain HTTP. Default: `on` when accounts are on. |

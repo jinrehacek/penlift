@@ -15,7 +15,7 @@ export function $<T extends Element = HTMLElement>(q: string, root: ParentNode =
 
 export interface Me {
   accounts: boolean;
-  user?: { email: string; admin: boolean } | null;
+  user?: { email: string; admin: boolean; password?: boolean; providers?: string[] } | null;
   usage?: number;
   quota?: number;
 }

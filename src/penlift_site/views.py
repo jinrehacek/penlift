@@ -9,6 +9,7 @@ import urllib.parse
 import zipfile
 from pathlib import Path
 
+from allauth.socialaccount.models import SocialAccount
 from django.conf import settings as django_settings
 from django.http import FileResponse, HttpResponse, HttpResponseRedirect, JsonResponse, StreamingHttpResponse
 from django.views.decorators.csrf import ensure_csrf_cookie
@@ -183,7 +184,12 @@ def account(request):
     return json_response(
         {
             "accounts": True,
-            "user": {"email": user.email, "admin": user.is_staff},
+            "user": {
+                "email": user.email,
+                "admin": user.is_staff,
+                "password": user.has_usable_password(),
+                "providers": sorted({a.provider for a in SocialAccount.objects.filter(user=user)}),
+            },
             "usage": lib.usage(user.pk) if lib.data else 0,
             "quota": Quota.limit_for(user.pk),
         }
@@ -198,6 +204,10 @@ def account_archive(request):
     lib = library(request)
     manifest = {
         "email": user.email,
+        "sign_in_with": [
+            {"provider": a.provider, "id": a.uid, "profile": a.extra_data}
+            for a in SocialAccount.objects.filter(user=user)
+        ],
         "folders": lib.folders(user.pk),
         "settings": lib.settings(user.pk),
         "notes": [],

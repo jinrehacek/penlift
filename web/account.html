@@ -37,6 +37,16 @@ input.code { font: 600 20px/1 ui-monospace, monospace; letter-spacing: .12em; te
 button.primary { width: 100%; height: 42px; margin-top: 18px; border: 0; border-radius: 9px; background: var(--brand); color: #fff;
   font: inherit; font-weight: 600; cursor: pointer; }
 button.primary:disabled { opacity: .6; cursor: default; }
+/* Google's button: its own white (light) or near-black (dark) look, as its brand rules ask */
+button.google { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 42px; border-radius: 9px;
+  border: 1px solid #747775; background: #fff; color: #1f1f1f; font: inherit; font-weight: 600; cursor: pointer; }
+button.google:hover { background: #f4f5f6; }
+.or { display: flex; align-items: center; gap: 10px; margin: 16px 0 2px; color: var(--muted); font-size: 13px; }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+@media (prefers-color-scheme: dark) {
+  button.google { background: #131314; border-color: #8e918f; color: #e3e3e3; }
+  button.google:hover { background: #1f2022; }
+}
 .secondary { display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 9px; background: transparent;
   color: var(--fg); font: inherit; cursor: pointer; }
 .links { display: flex; justify-content: space-between; gap: 12px; margin-top: 16px; font-size: 14px; }

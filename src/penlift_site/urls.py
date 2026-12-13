@@ -23,6 +23,7 @@ urlpatterns = [
     path("account", views.account_page),
     path("settings", views.account_page),
     path("_allauth/", include("allauth.headless.urls")),
+    path("accounts/", include("allauth.urls")),  # headless-only: just where Google sends people back
     path("admin/", admin.site.urls),
     path("api/account", views.account),
     path("api/account/archive", views.account_archive),
