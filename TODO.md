@@ -56,7 +56,7 @@ On 2026-12-12 the VIOLET experiment changed 17 green strokes to purple in a 57-s
 
 Keep the 500 MB default for registered users. Track server work in the [multi-user plan](docs/design/multi-user.md).
 
-- [ ] Test SQLite to Postgres migration with folders, settings and ownership. Verify first-admin adoption on a fresh install.
+- [x] Test SQLite to Postgres migration with folders, settings and ownership (`penlift move-db`, tested in CI against Postgres). Verify first-admin adoption on a fresh install.
 - [ ] Complete the operator privacy notice and retention rules before public signup. Settings already includes privacy information, a personal ZIP download and account deletion.
 - [ ] Allow temporary guest conversion with strict rate limits, bounded concurrency and cleanup. Verify signed-in users can still work under load.
 - [ ] Track backup, restore testing and automated updates separately in infrastructure planning.

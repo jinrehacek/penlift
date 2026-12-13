@@ -26,6 +26,7 @@ import { shotDrop, shotInkChanged, shotQueueAdd } from "./inkshot";
 import { drag, onDown, onMove, onUp, PALM_MS, penLast, stopFling } from "./input";
 import { initKeep } from "./keep";
 import { HOME_ARROWS, keyScheme, keySheet, toolForKey } from "./keys";
+import { loadFailed, loadingName } from "./loading";
 import { bindPanels, layoutPanels, OCC, toggleFocus } from "./panels";
 import { blankCanvas, dropBackground, openBackground } from "./pdf";
 import { liveInit, RAW, renderInk } from "./render";
@@ -55,6 +56,7 @@ async function init() {
   guardLink($<HTMLAnchorElement>("#home"));
   loadSettings();
   document.title = S.META.name.replace(/\.ink\.json$/, "") + " – Penlift";
+  loadingName(S.META.name.replace(/\.ink\.json$/, ""));
   const root = $("#pages"),
     jump = $<HTMLInputElement>("#jump");
   const drawn = new Set<number>();
@@ -475,4 +477,7 @@ addEventListener("keydown", (e) => {
   }
 });
 registerServiceWorker();
-init().catch(() => status("couldn't open the note · reload to try again", true));
+init().catch((e) => {
+  console.error("init", e);
+  loadFailed();
+});
