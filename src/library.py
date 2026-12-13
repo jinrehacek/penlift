@@ -197,6 +197,14 @@ class Note:
         return str(self.export_dir / (" - ".join(safe_name(p) for p in [self.name, *parts]) + ".pdf"))
 
 
+def note_cache(bg, worker=None):
+    """The cache folder Note.__init__ gives the note with this background, for a note nobody has open. Keep the
+    two in step: the account deletion test fails if they differ."""
+    st = os.stat(bg)
+    key = hashlib.sha256(f"{os.path.abspath(bg)}|{st.st_mtime_ns}|{st.st_size}".encode()).hexdigest()
+    return (worker.cache if worker else cache_root()) / "notes" / key
+
+
 def copy_images(output, folder):
     found = images(output)
     os.makedirs(folder, exist_ok=True)  # even empty: a note's note.images/ marks that its images move
@@ -574,6 +582,21 @@ class Library:
                 shutil.move(self.note_dir(nid), dest)
             self.notes.pop(nid, None)
         return True
+
+    def remove_owner(self, user):
+        """Accounts on: deletes a user with their notes, folders and settings, and removes the notes' files and
+        caches at once. Returns how many notes went."""
+        with self.lock, transaction.atomic():
+            nids = list(self.owned_notes(user.pk).values_list("pk", flat=True))
+            caches = []
+            for nid in nids:
+                self.notes.pop(nid, None)
+                with contextlib.suppress(OSError):
+                    caches.append(note_cache(os.path.join(self.note_dir(nid), "note.bg.pdf"), self.worker))
+            user.delete()  # notes, folders, settings, quota, email addresses and Google links go with it
+        for path in [*map(self.note_dir, nids), *caches]:
+            shutil.rmtree(path, ignore_errors=True)
+        return len(nids)
 
     def move_note(self, nid, owner_id, folder_id):
         """Puts a note in one of the owner's folders, or at the top level for None. False if either is not theirs."""

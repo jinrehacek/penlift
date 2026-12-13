@@ -357,13 +357,13 @@ async function privacy(): Promise<void> {
       info.accounts
         ? `<h2>Account</h2><p>Penlift stores your email address and a password hash. The server’s email provider delivers verification and reset codes.</p>
     <p>If you continue with Google, Google tells Penlift your email address and your Google account ID, and Penlift stores both. It asks Google for nothing else and never sees your Google password.</p>
-    ${info.user ? '<a class="secondary" href="/api/account/archive" download>Download my data</a><p class="small">The ZIP includes your email, linked Google account, preferences, folder list, originals and ink. Keep it private.</p>' : ""}`
+    ${info.user ? '<a class="secondary" href="/api/account/archive" download>Download my data</a><p class="small">The ZIP includes your email, linked Google account, preferences, folder list, originals and ink. Keep it private.</p><p>Deleting your account on the <a href="/account" data-go>Account</a> page removes your notes, files, folders, settings and sign-in details at once. Copies may remain in backups.</p>' : ""}`
         : ""
     }
     <h2>This device</h2>
     <p>Penlift uses cookies for request verification and sign-in. Your browser stores the app interface and how you like the library shown: list or gallery, and the sort order.</p>
     <h2>Server records</h2>
-    <p>Server logs may include IP addresses. Ask the server operator about hosting, log and backup retention${info.accounts ? ", or account deletion" : ""}.</p>`);
+    <p>Server logs may include IP addresses. Ask the server operator about hosting, log and backup retention.</p>`);
   wireLinks();
 }
 
@@ -401,7 +401,18 @@ async function account(): Promise<void> {
       <p id="msg" class="msg"></p>
     </form>
     <div class="actions"><a href="/admin/" id="admin" hidden>Admin</a>
-      <span style="flex:1"></span><button class="secondary" id="logout" type="button">Log out</button></div>`);
+      <span style="flex:1"></span><button class="secondary" id="logout" type="button">Log out</button></div>
+    <details id="leave"><summary>Delete account</summary>
+    <p class="small">This deletes your notes, uploads, folders and settings from this server at once, and can't be undone. <a href="/api/account/archive" download>Download your data</a> first to keep a copy. Copies may stay in the server's backups for a while.</p>
+    <form id="delete">
+      ${
+        hasPassword
+          ? '<label for="confirm">Your password</label><input id="confirm" name="confirm" type="password" autocomplete="current-password" required>'
+          : '<label for="confirm">Type your email address</label><input id="confirm" name="confirm" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required>'
+      }
+      <button class="primary danger">Delete my account</button>
+      <p id="leavemsg" class="msg error"></p>
+    </form></details>`);
   wireLinks();
   $("#email", view).textContent = info.user.email;
   $("#used", view).textContent = `${formatBytes(used)} used`;
@@ -410,6 +421,7 @@ async function account(): Promise<void> {
   $(".bar", view).classList.toggle("full", used >= quota);
   $("#admin", view).hidden = !info.user.admin;
   $("#logout", view).onclick = () => void logout();
+  wireDelete(hasPassword);
   onSubmit(async (data) => {
     const r = await api(
       "POST",
@@ -429,6 +441,38 @@ async function account(): Promise<void> {
   });
 }
 
+/** The account page's last section. The server checks the password (or the typed email for Google-only
+ * accounts), deletes everything and logs out; this page then clears its caches like a logout does. */
+function wireDelete(hasPassword: boolean): void {
+  const form = $<HTMLFormElement>("#delete");
+  const button = $<HTMLButtonElement>("button", form);
+  const msg = $("#leavemsg", form);
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    msg.textContent = "";
+    if (!confirm("Delete your account and all your notes? This can't be undone.")) return;
+    const value = String(new FormData(form).get("confirm") ?? "");
+    button.disabled = true;
+    try {
+      const r = await fetch("/api/account/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
+        body: JSON.stringify(hasPassword ? { password: value } : { email: value }),
+      });
+      if (r.ok) {
+        await clearCaches();
+        location.href = "/login";
+        return;
+      }
+      const body = (await r.json().catch(() => ({}))) as { error?: string };
+      msg.textContent = body.error ?? "Something went wrong. Try again.";
+    } catch {
+      msg.textContent = "No connection to the server. Try again.";
+    }
+    button.disabled = false;
+  };
+}
+
 async function settings(): Promise<void> {
   document.title = "Settings · Penlift";
   const [info, r] = await Promise.all([whoAmI(), fetch("/api/settings")]);
@@ -439,6 +483,7 @@ async function settings(): Promise<void> {
   const current = (await r.json()) as {
     unsaved?: string;
     markerHidesPaper?: boolean;
+    writeLike?: string;
     keys?: string;
     clearSides?: boolean;
     clearEnds?: boolean;
@@ -453,6 +498,12 @@ async function settings(): Promise<void> {
       <p class="small indent">Penlift asks when you go back to the library. Closing the tab or reloading shows the browser's own question, because browsers allow no other.</p>
       <label class="check"><input type="radio" name="unsaved" value="discard"> Neither save nor ask</label>
       <p class="small indent">Changes you don't save with the Save button or Ctrl+S are lost.</p>
+      <h2>Pen</h2>
+      <label class="check"><input type="radio" name="writeLike" value="samsung"> Write like Samsung Notes</label>
+      <p class="small indent">Pressure changes the width a lot: a light touch draws half as wide as a firm one.</p>
+      <label class="check"><input type="radio" name="writeLike" value="concepts"> Write like Concepts</label>
+      <p class="small indent">Pressure changes the width by at most 12% either way, so lines look even.</p>
+      <p class="small indent">Applies to new strokes. Strokes already written, and strokes from Samsung Notes, keep their look.</p>
       <h2>Highlighter</h2>
       <label class="check"><input type="checkbox" name="markerHidesPaper"> Highlights cover the paper's dots and lines</label>
       <p class="small indent">Also in exported PDFs. Off: Samsung's look, the paper shows through.</p>
@@ -476,6 +527,10 @@ async function settings(): Promise<void> {
   if (radio) radio.checked = true;
   for (const name of ["markerHidesPaper", "clearSides", "clearEnds"] as const)
     $<HTMLInputElement>(`input[name=${name}]`, form).checked = current[name] !== false;
+  $<HTMLInputElement>(
+    `input[name=writeLike][value="${current.writeLike === "concepts" ? "concepts" : "samsung"}"]`,
+    form,
+  ).checked = true;
   $<HTMLInputElement>(`input[name=keys][value="${current.keys === "home" ? "home" : "standard"}"]`, form).checked =
     true;
   form.onsubmit = (e) => e.preventDefault();

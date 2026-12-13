@@ -188,7 +188,7 @@ Rough order. Each item should leave single-user mode working.
    - [x] Explain stored data on a public privacy page.
    - [ ] Publish operator contact details, service providers and retention periods.
    - [x] Export the user’s notes, files, folders and settings in a ZIP.
-   - [ ] Add account deletion.
+   - [x] Add account deletion. The user confirms with their password, or types their email if they log in with Google only. Notes, files, caches, folders, settings and sign-in details go at once; the last admin can't delete themselves.
    - [ ] Set log retention and backup retention.
 10. **Deployment.**
    - [x] Update `compose.yaml` to pull the GHCR images and run the web app, the worker and Postgres.

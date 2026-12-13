@@ -36,8 +36,9 @@ On 2026-12-12 the VIOLET experiment changed 17 green strokes to purple in a 57-s
 
 ### Handwriting, reading and navigation
 
+- [ ] On the Galaxy Tab, compare the 1× live preview with the line ahead of the pen against `?ink=classic`, the old preview, with fast circles and small letters.
 - [ ] Reproduce the severe S Pen stalls in Brave on the Galaxy Tab. Test Wacom separately. Compare fast circles and small letters against Excalidraw and Krita. Measure stalls separately from jagged curves.
-- [ ] Replay identical samples through live preview, finished ink and PDF export. Keep the shape stable on pen lift and allow subtle pressure variation. Preserve imported Samsung pen styles.
+- [ ] Replay identical samples through live preview, finished ink and PDF export. Keep the shape stable on pen lift and allow subtle pressure variation. Preserve imported Samsung pen styles. Measured on a synthetic stroke with pressure from 0.25 to 0.85: the preview and the finished stroke overlap at only 0.81 IoU, and nearly all of the difference is width, not the curve. The preview varies width with each report's pressure, the editor draws one average width, and PDF export varies it per segment again (from 0.5× to 1× of the full width). Choose one width rule for all three.
 - [ ] Fix editor touch gestures, portrait toolbar wrapping and phone layouts. Keep occasional actions out of the main toolbar.
 - [x] Find text with Ctrl+F, ignoring case and accents, and reopen a note where reading stopped. On a 1,555-page, 301 MB textbook the first search reads the text in about 40 s on the server; later searches take 10 ms.
 - [ ] Test text selection, copy and fit modes on 300 to 500 page textbooks and a roughly 1,000 page, 300 MB book. Measure first readable page, jumps, CPU and memory. Check upload and storage limits.
@@ -56,7 +57,7 @@ On 2026-12-12 the VIOLET experiment changed 17 green strokes to purple in a 57-s
 Keep the 500 MB default for registered users. Track server work in the [multi-user plan](docs/design/multi-user.md).
 
 - [ ] Test SQLite to Postgres migration with folders, settings and ownership. Verify first-admin adoption on a fresh install.
-- [ ] Complete the operator privacy notice, account deletion and retention rules before public signup. Settings already includes privacy information and a personal ZIP download.
+- [ ] Complete the operator privacy notice and retention rules before public signup. Settings already includes privacy information, a personal ZIP download and account deletion.
 - [ ] Allow temporary guest conversion with strict rate limits, bounded concurrency and cleanup. Verify signed-in users can still work under load.
 - [ ] Track backup, restore testing and automated updates separately in infrastructure planning.
 
