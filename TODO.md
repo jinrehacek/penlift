@@ -37,7 +37,7 @@ On 2026-12-12 the VIOLET experiment changed 17 green strokes to purple in a 57-s
 
 - [ ] On the Galaxy Tab, compare the 1× live preview with the line ahead of the pen against `?ink=classic`, the old preview, with fast circles and small letters.
 - [ ] Reproduce the severe S Pen stalls in Brave on the Galaxy Tab. Test Wacom separately. Compare fast circles and small letters against Excalidraw and Krita. Measure stalls separately from jagged curves.
-- [ ] Replay identical samples through live preview, finished ink and PDF export. Keep the shape stable on pen lift and allow subtle pressure variation. Preserve imported Samsung pen styles.
+- [ ] Replay identical samples through live preview, finished ink and PDF export. Keep the shape stable on pen lift and allow subtle pressure variation. Preserve imported Samsung pen styles. Measured on a synthetic stroke with pressure from 0.25 to 0.85: the preview and the finished stroke overlap at only 0.81 IoU, and nearly all of the difference is width, not the curve. The preview varies width with each report's pressure, the editor draws one average width, and PDF export varies it per segment again (from 0.5× to 1× of the full width). Choose one width rule for all three.
 - [ ] Fix editor touch gestures, portrait toolbar wrapping and phone layouts. Keep occasional actions out of the main toolbar.
 - [ ] Test search, text selection, copy, fit modes and resuming a document on 300 to 500 page textbooks and a roughly 1,000 page, 300 MB book. Measure first readable page, jumps, CPU and memory. Check upload and storage limits.
 - [ ] Open PDFs directly. Default to keeping study material in the library and allow temporary viewing.
