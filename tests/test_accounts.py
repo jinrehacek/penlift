@@ -187,7 +187,7 @@ def test_quota(accounts, tmp_path):
     nid = c.json("GET", "/api/notes")[1][0]["id"]
     ink = c.json("GET", f"/n/{nid}/ink")[1]["ink"]
     ink["pages"][0]["strokes"].append({"tool": "pen", "color": "#000", "width": 5, "pts": [[1, 2, 0.5]] * 500})
-    assert c.json("POST", f"/n/{nid}/ink", ink) == (200, {"saved": True})
+    assert c.json("POST", f"/n/{nid}/ink", ink)[1]["saved"] is True
 
 
 def test_admin_takes_over_single_user_notes(start_both, tmp_path):

@@ -3,6 +3,7 @@
 // so an installed app never has to follow a link that opens in another browser. "Continue with Google" leaves
 // for Google and comes back to /login, which finishes the login or says what went wrong.
 import { $, clearCaches, csrf, formatBytes, logout, type Me, me, UNSAVED_DEFAULT, updateSettings } from "./common";
+import { drop, keptIds, keptUsage } from "./offline";
 
 const API = "/_allauth/browser/v1";
 
@@ -527,8 +528,13 @@ async function settings(): Promise<void> {
       <label class="check"><input type="radio" name="keys" value="home"> Home row</label>
       <p class="small indent">Every key within reach of resting hands, and Shift does more of the same. Left hand: tools on Q W E R T, Z undo, X delete. Right hand: H J K L move like the arrow keys, − and = zoom, M fits. Press ? in a note for the full list.</p>
       <p id="msg" class="msg"></p>
-    </form>`);
+    </form>
+    <section id="kept" hidden><h2>On this device</h2>
+      <div class="row"><span id="keptsize" class="small"></span><button class="secondary" id="dropall" type="button">Remove all</button></div>
+      <p class="small">Notes you keep offline from a note's menu open here without a connection. Logging out removes them.</p>
+    </section>`);
   wireLinks();
+  void showKept();
   const form = $<HTMLFormElement>("form", view);
   const radio = form.querySelector<HTMLInputElement>(
     `input[name=unsaved][value="${current.unsaved ?? UNSAVED_DEFAULT}"]`,
@@ -552,6 +558,19 @@ async function settings(): Promise<void> {
     message("");
     if (await updateSettings({ [input.name]: value })) message("Saved.", "ok");
     else message("Couldn't save. Check your connection and try again.");
+  };
+}
+
+/** The settings page's "On this device" section: how many notes are kept offline and their size. */
+async function showKept(): Promise<void> {
+  const { notes, bytes } = await keptUsage();
+  const section = document.querySelector<HTMLElement>("#kept");
+  if (!section || !notes) return;
+  section.hidden = false;
+  $("#keptsize", section).textContent = `${notes} note${notes === 1 ? "" : "s"} kept offline · ${formatBytes(bytes)}`;
+  $("#dropall", section).onclick = async () => {
+    for (const id of await keptIds()) await drop(id);
+    section.hidden = true;
   };
 }
 

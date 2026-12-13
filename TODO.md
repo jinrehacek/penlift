@@ -67,6 +67,6 @@ Keep the 500 MB default for registered users. Track server work in the [multi-us
 - Compare Concepts and Excalidraw stroke and layer formats. Try a small editable drawing before committing to conversion.
 
 - Tabs with independent reading positions and side-by-side documents. Browser tabs cover the immediate need.
-- Offline reading for selected notes after launch. Start with one device and a visible storage budget.
+- Offline reading is in (keep a note from its menu). Next: editing offline with a save queue, and a storage budget per device.
 - Syncthing pickup from a shared export folder, optional external libraries for self-hosters and Concepts interoperability.
 - Contribute reusable decoder or writer improvements upstream when a concrete overlap comes up.

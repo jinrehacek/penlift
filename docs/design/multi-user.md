@@ -179,11 +179,11 @@ Rough order. Each item should leave single-user mode working.
    - [x] Build the signup, login, verify, reset, and account and quota pages.
    - [x] Clear the service worker caches on logout.
 8. **Offline reading after launch.**
-   - [ ] Add the "keep offline" toggle to the library card menu and the editor.
-   - [ ] Make the service worker cache a kept note's ink, chapters, PDF and the editor's files.
-   - [ ] Show only kept notes in the library when offline.
-   - [ ] Refresh kept notes that changed since they were cached.
-   - [ ] Request persistent storage and show how much space kept notes use.
+   - [x] Add the "keep offline" toggle to the library card menu and the editor.
+   - [x] Make the service worker cache a kept note's ink, chapters, PDF and the editor's files. The page downloads the whole PDF once; the service worker cuts the byte ranges PDF.js asks for out of it.
+   - [x] Show only kept notes in the library when offline.
+   - [x] Refresh kept notes that changed since they were cached. Opening a kept note refreshes its ink; the library refreshes notes whose ink changed elsewhere and drops ones the server no longer lists.
+   - [x] Request persistent storage and show how much space kept notes use (Settings, under "On this device").
 9. **GDPR.**
    - [x] Explain stored data on a public privacy page.
    - [ ] Publish operator contact details, service providers and retention periods.

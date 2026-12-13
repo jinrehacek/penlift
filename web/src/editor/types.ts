@@ -54,6 +54,8 @@ export interface Meta {
   library?: boolean;
   /** The background PDF's URL, with a version so a rebuilt file gets a new one. */
   bg: string;
+  /** The ink's version on the server; a save names it (If-Match) so it can't overwrite newer ink. */
+  version?: string;
   [key: string]: unknown;
 }
 

@@ -88,6 +88,8 @@ class Note:
         self.cache.mkdir(parents=True, exist_ok=True)
         self.export_dir = self.cache / "exports" if worker else Path(path).resolve().parent
         self.images = inkmod.images_dir(path)
+        self.guard = threading.Lock()  # one save at a time, so the version check and the write go together
+        self._version = None
 
     @cached_property
     def sizes(self):
@@ -169,12 +171,28 @@ class Note:
             os.utime(path)  # in use: the cache purge keeps it
         return path
 
-    def save(self, ink):
-        self.ink = ink
-        bak = self.path + ".orig"
-        if not os.path.exists(bak):
-            shutil.copyfile(self.path, bak)  # keep the very first version once
-        inkmod.save(ink, self.path)
+    @property
+    def version(self):
+        """Changes with every save. The editor sends the version its ink came from, so a save from an old copy (one
+        kept for offline reading, or a second device) can't silently overwrite newer ink."""
+        if self._version is None:  # a hash, not the mtime: file times can be coarser than two quick saves
+            with open(self.path, "rb") as f:
+                self._version = hashlib.file_digest(f, "blake2b").hexdigest()[:24]
+        return self._version
+
+    def save(self, ink, expected=None):
+        """Writes the ink and returns the new version; None, writing nothing, if `expected` is given and the ink
+        changed since that version."""
+        with self.guard:
+            if expected is not None and expected != self.version:
+                return None
+            self.ink = ink
+            bak = self.path + ".orig"
+            if not os.path.exists(bak):
+                shutil.copyfile(self.path, bak)  # keep the very first version once
+            inkmod.save(ink, self.path)
+            self._version = None
+            return self.version
 
     def export(self, chapter_index=None, marker_hides_paper=True):
         self.export_dir.mkdir(parents=True, exist_ok=True)
