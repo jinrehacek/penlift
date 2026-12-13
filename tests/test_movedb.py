@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-ADMIN = os.environ.get("PENLIFT_TEST_POSTGRES")
+ADMIN = os.environ.get("PENLIFT_TEST_POSTGRES", "")
 pytestmark = pytest.mark.skipif(not ADMIN, reason="PENLIFT_TEST_POSTGRES is not set")
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -79,14 +79,15 @@ def run(code_or_args, data, database=None, check=True):
 @pytest.fixture
 def scratch_database():
     import psycopg
+    from psycopg import sql
 
     name = "penlift_move_" + uuid.uuid4().hex[:10]
     with psycopg.connect(ADMIN, autocommit=True) as conn:
-        conn.execute(f'CREATE DATABASE "{name}"')
+        conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
     u = urllib.parse.urlsplit(ADMIN)
     yield urllib.parse.urlunsplit(u._replace(path="/" + name))
     with psycopg.connect(ADMIN, autocommit=True) as conn:
-        conn.execute(f'DROP DATABASE "{name}" WITH (FORCE)')
+        conn.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
 
 
 def test_move_sqlite_into_postgres(tmp_path, scratch_database):
