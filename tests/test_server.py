@@ -334,9 +334,39 @@ def test_editor_page_and_ink(lib, note):
 
     ink = body["ink"]
     ink["pages"][0]["strokes"].append({"tool": "pen", "color": "#001176", "width": 6.8, "pts": [[1, 2, 0.5]]})
-    assert lib.json("POST", f"/n/{note}/ink", ink) == (200, {"saved": True})
+    assert lib.json("POST", f"/n/{note}/ink", ink)[1]["saved"] is True
     assert lib.json("GET", f"/n/{note}/ink")[1]["ink"] == ink
     assert lib.json("GET", "/api/notes")[1][0]["id"] == note
+
+
+def test_saving_over_a_newer_version_is_refused(lib, note):
+    _, body = lib.json("GET", f"/n/{note}/ink")
+    old, ink = body["meta"]["version"], body["ink"]
+    ink["pages"][0]["strokes"].append({"tool": "pen", "color": "#000", "width": 5, "pts": [[1, 2, 0.5]]})
+    status, saved = lib.json("POST", f"/n/{note}/ink", ink, {"If-Match": old})
+    assert status == 200 and saved["version"] != old
+    assert lib.json("GET", f"/n/{note}/ink")[1]["meta"]["version"] == saved["version"]
+    # a second copy of the note, still at the old version (kept offline, or another device), can't overwrite it
+    stale = {**ink, "pages": [{**ink["pages"][0], "strokes": []}, ink["pages"][1]]}
+    status, refused = lib.json("POST", f"/n/{note}/ink", stale, {"If-Match": old})
+    assert (status, refused) == (409, {"error": "the note changed elsewhere", "version": saved["version"]})
+    assert lib.json("GET", f"/n/{note}/ink")[1]["ink"] == ink
+    # saving over it on purpose names the version it replaces; a save without If-Match (older pages) still works
+    assert lib.json("POST", f"/n/{note}/ink", stale, {"If-Match": saved["version"]})[0] == 200
+    assert lib.json("POST", f"/n/{note}/ink", ink)[0] == 200
+
+
+def test_agent_search_reads_a_few_new_notes_at_a_time(lib, tmp_path):
+    make_pdf(str(tmp_path / "l.pdf"))
+    for i in range(5):
+        r = lib.post("/api/upload", (tmp_path / "l.pdf").read_bytes(), headers={"X-Filename": f"Lecture {i}.pdf"})
+        assert r.status == 200
+    status, first = lib.json("GET", "/api/agent/search?q=sit%20AMET")
+    assert status == 200 and first["searched"] == 3 and len(first["skipped"]) == 2
+    assert len(first["hits"]) == 3 * 80 and first["hits"][0]["name"] == "Lecture 0"
+    _, second = lib.json("GET", "/api/agent/search?q=sit%20AMET")
+    assert second["searched"] == 5 and second["skipped"] == [] and len(second["hits"]) == 400
+    assert lib.json("GET", "/api/agent/search?q=")[0] == 400
 
 
 def test_text_box_and_chapters(lib, note):
@@ -348,14 +378,86 @@ def test_text_box_and_chapters(lib, note):
     assert [(c["title"], c["path"]) for c in chapters] == [("Chapter 1", "Chapter 1"), ("Chapter 2", "Chapter 2")]
 
 
-def test_page_images(lib, note):
-    r = lib.get(f"/n/{note}/bg/1.png?dpi=144")
-    assert (r.status, r.headers["Content-Type"]) == (200, "image/png")
-    assert r.headers["Cache-Control"] == "no-store"
-    assert r.data.startswith(b"\x89PNG")
-    assert lib.get(f"/n/{note}/bg/0.png").status == 200  # the lowest tier by default
-    for bad in ("bg/2.png", "bg/0.png?dpi=100", "bg/0.png?dpi=x", "bg/-1.png"):
-        assert lib.get(f"/n/{note}/{bad}").status == 404, bad
+def test_background_pdf_in_ranges(lib, note):
+    url = f"/n/{note}/" + lib.json("GET", f"/n/{note}/ink")[1]["meta"]["bg"]
+    assert url.startswith(f"/n/{note}/bg.pdf?v=")
+    whole = lib.get(url)
+    assert (whole.status, whole.headers["Content-Type"]) == (200, "application/pdf")
+    assert whole.headers["Accept-Ranges"] == "bytes"
+    assert whole.data.startswith(b"%PDF")
+    with pikepdf.open(io.BytesIO(whole.data)) as pdf:
+        assert pdf.is_linearized  # page 1 first, so PDF.js needs fewer ranges to show it
+    size = len(whole.data)
+
+    def ranged(spec):
+        return lib.request("GET", url, headers={"Range": spec})
+
+    r = ranged("bytes=0-99")
+    assert (r.status, r.data, r.headers["Content-Range"]) == (206, whole.data[:100], f"bytes 0-99/{size}")
+    r = ranged("bytes=-10")  # the last ten bytes
+    assert (r.status, r.data) == (206, whole.data[-10:])
+    r = ranged(f"bytes=100-{size + 1000}")  # an end past the file stops at the file
+    assert (r.status, r.data) == (206, whole.data[100:])
+    assert r.headers["Content-Length"] == str(size - 100)
+    r = ranged(f"bytes={size}-")
+    assert (r.status, r.headers["Content-Range"]) == (416, f"bytes */{size}")
+    assert ranged("bytes=0-1,5-9").status == 200  # several ranges: the whole file
+    assert ranged("pages=1").status == 200
+
+
+def test_scans_get_a_lighter_viewing_copy(lib, note, tmp_path):
+    from test_viewcopy import scan_pdf
+
+    pdf = scan_pdf(str(tmp_path / "scan.pdf"))
+    r = lib.post("/api/upload", Path(pdf).read_bytes(), headers={"X-Filename": "scan.pdf"})
+    scan = json.loads(r.data)["id"]
+    assert lib.json("GET", f"/n/{scan}/ink")[1]["meta"]["bg"].startswith("bg.pdf?v=")  # meanwhile: the original
+    for _ in range(100):  # made in the background
+        bg = lib.json("GET", f"/n/{scan}/ink")[1]["meta"]["bg"]
+        if bg.startswith("view.pdf"):
+            break
+        time.sleep(0.1)
+    assert bg.startswith("view.pdf?dpi=150&v=")
+    view, original = lib.get(f"/n/{scan}/{bg}"), lib.get(f"/n/{scan}/bg.pdf")
+    assert view.status == 200 and len(view.data) < len(original.data) / 2
+    with pikepdf.open(io.BytesIO(view.data)) as a, pikepdf.open(io.BytesIO(original.data)) as b:
+        assert [p.mediabox for p in a.pages] == [p.mediabox for p in b.pages]
+    r = lib.request("GET", f"/n/{scan}/{bg}", headers={"Range": "bytes=0-99"})
+    assert (r.status, r.data) == (206, view.data[:100])
+    # a text PDF gets none
+    lib.get(f"/n/{note}/ink")
+    time.sleep(0.5)
+    assert lib.json("GET", f"/n/{note}/ink")[1]["meta"]["bg"].startswith("bg.pdf?v=")
+    assert lib.get(f"/n/{note}/view.pdf").status == 404
+    assert lib.get(f"/n/{scan}/view.pdf?dpi=300").status == 404  # only the resolutions Settings offers
+    # Settings picks the resolution, or the original
+    lib.json("POST", "/api/settings", {"scanDpi": 200})
+    for _ in range(100):
+        bg = lib.json("GET", f"/n/{scan}/ink")[1]["meta"]["bg"]
+        if bg.startswith("view.pdf"):
+            break
+        time.sleep(0.1)
+    assert bg.startswith("view.pdf?dpi=200&v=")
+    with pikepdf.open(io.BytesIO(lib.get(f"/n/{scan}/{bg}").data)) as pdf:
+        assert int(next(iter(pdf.pages[0].get_images().values())).Width) == 1653
+    lib.json("POST", "/api/settings", {"scanDpi": 0})
+    assert lib.json("GET", f"/n/{scan}/ink")[1]["meta"]["bg"].startswith("bg.pdf?v=")
+
+
+def test_find_text(lib, note):
+    status, r = lib.json("GET", f"/n/{note}/find?q=" + urllib.parse.quote("IPSUM  dolor"))
+    assert status == 200 and not r["more"]
+    assert len(r["hits"]) == 80  # 40 lines on each of 2 pages
+    hit = r["hits"][0]
+    assert (hit["page"], hit["before"], hit["match"]) == (0, "lorem", "ipsum dolor")
+    assert hit["after"].startswith("sit amet")
+    [[x0, y0, x1, y1]] = hit["rects"]
+    assert 72 < x0 < x1 < 300 and 70 < y0 < y1 < 100  # PDF points from the top left
+    assert r["hits"][-1]["page"] == 1
+    status, r = lib.json("GET", f"/n/{note}/find?q=e")
+    assert (len(r["hits"]), r["more"]) == (500, True)
+    assert lib.json("GET", f"/n/{note}/find?q=%20")[0] == 400
+    assert lib.json("GET", f"/n/{note}/find?q=" + "x" * 201)[0] == 400
 
 
 def test_snapping(lib, note):
@@ -508,7 +610,12 @@ def test_note_routes_hide_other_users_notes(start, tmp_path, lib, note):
         ("GET", "/n/{}/ink", None),
         ("GET", "/n/{}/textbox", None),
         ("GET", "/n/{}/chapters", None),
-        ("GET", "/n/{}/bg/0.png", None),
+        ("GET", "/n/{}/bg.pdf", None),
+        ("GET", "/n/{}/view.pdf", None),
+        ("GET", "/n/{}/find?q=lorem", None),
+        ("GET", "/api/agent/notes/{}", None),
+        ("GET", "/api/agent/notes/{}/pages/1.png", None),
+        ("GET", "/api/agent/notes/{}/pages/1.txt", None),
         ("GET", "/n/{}/" + export, None),
         ("GET", "/api/notes/{}/thumb.png", None),
         ("POST", "/n/{}/ink", {**ink, "pages": []}),
@@ -649,6 +756,34 @@ def test_single_note_mode(start, tmp_path):
     assert re.fullmatch(r"/n/local/", r.headers["Location"])
 
 
+def test_concurrent_first_searches_extract_once(start, tmp_path, monkeypatch):
+    """A slow typist sends a search per pause; while the text is still being read, the later ones wait for it."""
+    import find
+    import ink as inkmod
+
+    pdf = str(tmp_path / "one.pdf")
+    make_pdf(pdf, pages=1)
+    c = start(single=inkmod.from_pdf(pdf, str(tmp_path / "one")))
+    runs, real = [], find.extract
+
+    def slow(*args, **kw):
+        runs.append(1)
+        time.sleep(0.5)
+        return real(*args, **kw)
+
+    monkeypatch.setattr(find, "extract", slow)
+    results = []
+    threads = [
+        threading.Thread(target=lambda: results.append(c.json("GET", "/n/local/find?q=lorem"))) for _ in range(3)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(runs) == 1
+    assert [(status, len(r["hits"])) for status, r in results] == [(200, 40)] * 3
+
+
 def test_behind_an_https_proxy(start, tmp_path, monkeypatch):
     """Caddy terminates TLS: the browser's Origin is https://, the hop to the app is plain HTTP."""
     proxied = {"X-Forwarded-Proto": "https", "X-Forwarded-Host": "notes.example", "Origin": "https://notes.example"}
@@ -709,19 +844,19 @@ def test_placed_images_move_and_resize_in_the_export(lib, note, tmp_path):
     # the page is 595 pt wide and 1440 ink units: this box is 41-165 x 41-103 pt
     image = {"id": "a", "file": name, "bbox": [100, 100, 400, 250]}
     ink["pages"][0]["images"] = [image, {"id": "b", "file": "../../meta.json", "bbox": [0, 0, 50, 50]}]
-    assert lib.json("POST", f"/n/{note}/ink", ink) == (200, {"saved": True})
+    assert lib.json("POST", f"/n/{note}/ink", ink)[1]["saved"] is True
     body = lib.json("POST", f"/n/{note}/export", {})[1]
     pdf = lib.get(f"/n/{note}/{body['url']}").data
     assert pixel(pdf, 103, 72, tmp_path) == (255, 0, 0)
 
     image["bbox"] = [800, 1000, 1100, 1150]  # 330-454 x 413-475 pt
-    assert lib.json("POST", f"/n/{note}/ink", ink) == (200, {"saved": True})
+    assert lib.json("POST", f"/n/{note}/ink", ink)[1]["saved"] is True
     pdf = lib.get(f"/n/{note}/{lib.json('POST', f'/n/{note}/export', {})[1]['url']}").data
     assert pixel(pdf, 103, 72, tmp_path) != (255, 0, 0)
     assert pixel(pdf, 392, 444, tmp_path) == (255, 0, 0)
 
     image["bbox"] = [800, 1000, 1400, 1300]  # resized: 330-578 x 413-537 pt
-    assert lib.json("POST", f"/n/{note}/ink", ink) == (200, {"saved": True})
+    assert lib.json("POST", f"/n/{note}/ink", ink)[1]["saved"] is True
     pdf = lib.get(f"/n/{note}/{lib.json('POST', f'/n/{note}/export', {})[1]['url']}").data
     assert pixel(pdf, 550, 520, tmp_path) == (255, 0, 0)
 
@@ -778,7 +913,7 @@ def test_join_notes_keeps_ink_images_and_bookmarks(lib, note, tmp_path):
         {"id": "i1", "file": name, "bbox": [100, 100, 400, 250]},
         {"id": "i2", "file": "../../meta.json", "bbox": [0, 0, 50, 50]},
     ]
-    assert lib.json("POST", f"/n/{note}/ink", ink) == (200, {"saved": True})
+    assert lib.json("POST", f"/n/{note}/ink", ink)[1]["saved"] is True
     folder = lib.json("POST", "/api/folders", {"name": "Joined"})[1]["id"]
 
     # the whole first note, then page 2 of the other, then the first note's page 2 again
@@ -896,7 +1031,7 @@ def test_joining_notes_with_different_snap_settings_restores_the_highlights(lib,
     band = {"id": "h", "tool": "highlighter", "color": "#ffff00", "alpha": 0.5, "width": 20}
     ink["pages"][0]["strokes"] = [{**band, "pts": [[10, 12, 0.5], [200, 12, 0.5]], "snapped_from": drawn}]
     ink["snap"] = "lines"
-    assert lib.json("POST", f"/n/{note}/ink", ink) == (200, {"saved": True})
+    assert lib.json("POST", f"/n/{note}/ink", ink)[1]["saved"] is True
 
     alone = lib.json("POST", "/api/compose", {"parts": [{"note": note}]})[1]["id"]
     kept = lib.json("GET", f"/n/{alone}/ink")[1]["ink"]
@@ -914,7 +1049,7 @@ def test_compose_caps_the_ink_it_builds(lib, note, monkeypatch):
     ink = lib.json("GET", f"/n/{note}/ink")[1]["ink"]
     stroke = {"id": "s", "tool": "pen", "color": "#000000", "alpha": 1, "width": 4, "pts": [[1, 1, 0.5]] * 500}
     ink["pages"][0]["strokes"] = [stroke]
-    assert lib.json("POST", f"/n/{note}/ink", ink) == (200, {"saved": True})
+    assert lib.json("POST", f"/n/{note}/ink", ink)[1]["saved"] is True
     monkeypatch.setattr(library, "COMPOSE_INK_BYTES", 50_000)
     assert lib.json("POST", "/api/compose", {"parts": [{"note": note, "pages": [0] * 3}]})[0] == 200
     assert lib.json("POST", "/api/compose", {"parts": [{"note": note, "pages": [0] * 20}]})[0] == 400

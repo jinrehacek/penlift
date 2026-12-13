@@ -3,12 +3,18 @@
 // Closing the tab, reloading or going back can only ever get the browser's own question; browsers allow no other.
 import { $, csrf } from "../common";
 import { lastSaveFailed, save, saving } from "./edits";
-import { drag } from "./input";
+import { drag, penLast } from "./input";
 import { dirty, S } from "./state";
 import { settingsLoaded, unsavedPref } from "./tools";
 
 const AUTOSAVE_MS = 1500;
 const RETRY_MS = 10000;
+// A save serializes the whole note: 170 to 200 ms for a 21 MB note in desktop Chromium, longer on a tablet.
+// While the pen hovers or writes, a pause is usually a breath between words, so the save waits for the pen
+// to rest, up to PEN_WAIT_MAX_MS.
+const PEN_REST_MS = 3000;
+const PEN_WAIT_MAX_MS = 20000;
+let waitingSince = 0;
 // A request that outlives the page (keepalive) may carry at most 64 KB, shared by all such requests in flight.
 const KEEPALIVE_MAX = 60000;
 
@@ -30,11 +36,16 @@ async function saveAll() {
 }
 
 async function autosave() {
-  if (!settingsLoaded || drag) {
-    // the user's choice isn't known yet; or a move or resize is changing the ink until the pointer comes up
-    scheduleAutosave();
+  const now = performance.now();
+  waitingSince ||= now;
+  const penBusy = now - penLast < PEN_REST_MS && now - waitingSince < PEN_WAIT_MAX_MS;
+  if (!settingsLoaded || drag || penBusy) {
+    // the user's choice isn't known yet; a move or resize is changing the ink until the pointer comes up; or
+    // the pen is still at work
+    scheduleAutosave(penBusy ? 500 : AUTOSAVE_MS);
     return;
   }
+  waitingSince = 0;
   if (unsavedPref() !== "autosave" || !dirty) return; // the setting can arrive after the timer was set
   if (!(await saveAll())) scheduleAutosave(RETRY_MS);
 }
@@ -85,16 +96,23 @@ addEventListener("visibilitychange", () => {
   }
 });
 
+// back online: save what waited, instead of waiting for the next retry
+addEventListener("online", () => {
+  if (dirty && unsavedPref() === "autosave") scheduleAutosave(0);
+});
+
 addEventListener("beforeunload", (e) => {
   const pref = unsavedPref();
   if (leaving || pref === "discard" || !(dirty || saving)) return;
-  if (pref === "autosave" && dirty && !saving && !lastSaveFailed) {
+  if (pref === "autosave" && dirty && !saving && !lastSaveFailed && navigator.onLine) {
     // A small note fits in a request that outlives the page. Nothing can confirm that it lands, so this is
     // only for a server that took the last save; after a failed save the browser asks. A big note can't be
     // sent now, so only the browser's question can keep it, for the second before the autosave would run.
     const body = JSON.stringify(S.INK);
     if (body.length < KEEPALIVE_MAX) {
-      void fetch("ink", { method: "POST", body, keepalive: true, headers: { "X-CSRFToken": csrf() } });
+      const headers: Record<string, string> = { "X-CSRFToken": csrf() };
+      if (S.META.version) headers["If-Match"] = S.META.version; // a refused save here loses only this last edit
+      void fetch("ink", { method: "POST", body, keepalive: true, headers });
       return;
     }
   }

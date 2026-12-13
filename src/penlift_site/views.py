@@ -2,28 +2,34 @@
 
 import functools
 import json
+import logging
 import os
+import re
 import tempfile
+import time
 import urllib.parse
 import zipfile
 from pathlib import Path
 
+from allauth.core import ratelimit
 from allauth.socialaccount.models import SocialAccount
 from django.conf import settings as django_settings
-from django.http import FileResponse, HttpResponse, HttpResponseRedirect, JsonResponse
+from django.http import FileResponse, HttpResponse, HttpResponseRedirect, JsonResponse, StreamingHttpResponse
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 
-import cache
+import find as findmod
 import ink as inkmod
 import snap as snapmod
+import viewcopy
 from library import ID, MAX_UPLOAD, STORED, BadUpload, QuotaExceeded, safe_name
-from worker import DPIS, MESSAGES, WorkerError
+from worker import MESSAGES, WorkerError
 
 from .middleware import accounts_on
-from .models import Quota
+from .models import AgentToken, Quota
 
 WEB_DIR = str(django_settings.WEB_DIR)
+log = logging.getLogger(__name__)
 
 
 def library(request):
@@ -239,6 +245,32 @@ def account_archive(request):
 
 
 @post_api
+@library_only
+def delete_account(request):
+    """Deletes the signed-in user with every note, file, folder and setting. They confirm with their password, or
+    with their email address when they log in with Google only."""
+    from django.contrib.auth import get_user_model, logout  # here, not above: keeps this PR clear of others' imports
+
+    user = request.user
+    given = body_json(request)
+    if user.has_usable_password():
+        if not ratelimit.consume(request, action="reauthenticate", user=user):
+            return json_response({"error": "Too many attempts. Wait a few minutes."}, 429)
+        if not user.check_password(str(given.get("password", ""))):
+            return json_response({"error": "Wrong password."}, 400)
+    elif str(given.get("email", "")).strip().lower() != user.email.lower():
+        return json_response({"error": "That isn't your email address."}, 400)
+    admins = get_user_model().objects.filter(is_superuser=True, is_active=True).exclude(pk=user.pk)
+    if user.is_superuser and not admins.exists():  # the server would be left without anyone to run it
+        return json_response({"error": "You are the only admin. Make someone else an admin first."}, 409)
+    pk = user.pk
+    n = library(request).remove_owner(user)
+    logout(request)
+    log.info("deleted account %s with %d notes", pk, n)
+    return json_response({"ok": True})
+
+
+@post_api
 def remember(request):
     """The login form's "keep me logged in" box: a month-long session instead of one that ends with the browser."""
     request.session.set_expiry(django_settings.SESSION_COOKIE_AGE if body_json(request)["remember"] is True else 0)
@@ -401,15 +433,36 @@ def ink(request, nid):
 @require_GET
 @with_note
 def get_ink(request, note):
-    meta = {"name": note.name, "sizes": note.sizes, "library": note.library}
+    # a scan's lighter viewing copy once it exists, at the resolution Settings picks (0: always the original). The
+    # URL differs per file, so ranges of two files never mix; the version names the file for offline copies too.
+    dpi = library(request).settings(request.user.pk).get("scanDpi", viewcopy.DPI)
+    if dpi in viewcopy.DPIS and note.view(dpi):
+        bg = f"view.pdf?dpi={dpi}&v={note.bg_version}-{dpi}"
+    else:
+        bg = f"bg.pdf?v={note.bg_version}"
+    meta = {"name": note.name, "sizes": note.sizes, "library": note.library, "bg": bg, "version": note.version}
     return json_response({"meta": meta, "ink": note.ink})
 
 
 @post_api
 @with_note
 def save_ink(request, note):
-    note.save(body_json(request))
-    return json_response({"saved": True})
+    """Saves the editor's ink. With If-Match, only over the version the editor's ink came from: 409 otherwise."""
+    version = note.save(body_json(request), request.headers.get("If-Match"))
+    if version is None:
+        return json_response({"error": "the note changed elsewhere", "version": note.version}, 409)
+    return json_response({"saved": True, "version": version})
+
+
+@require_GET
+@with_note
+def find(request, note):
+    """Where the query occurs in the note's PDF text: page, line boxes in PDF points and a snippet per hit."""
+    query = request.GET.get("q", "")
+    if not query.strip() or len(query) > findmod.MAX_QUERY:
+        return json_response({"error": "bad query"}, 400)
+    hits, more = findmod.search(note.words(), query)
+    return json_response({"hits": hits, "more": more})
 
 
 @require_GET
@@ -435,23 +488,57 @@ def chapters(request, note):
     return json_response(note.chapters)
 
 
+RANGE = re.compile(r"bytes=(\d*)-(\d*)")
+
+
+def _slice(f, left):
+    """Streams `left` bytes from f, then closes it: a range can be most of a 300 MB book."""
+    with f:
+        while left > 0 and (chunk := f.read(min(left, 1 << 20))):
+            left -= len(chunk)
+            yield chunk
+
+
 @require_GET
 @with_note
-def page_image(request, note, page):
-    page = int(page)
-    try:
-        dpi = int(request.GET.get("dpi", DPIS[0]))
-    except ValueError:
-        dpi = -1
-    if not (0 <= page < len(note.sizes) and dpi in DPIS):
-        return not_found()
-    try:
-        f = open(note.page_png(page, dpi), "rb")  # noqa: SIM115
-    except FileNotFoundError:  # purged between the render and the open
-        f = open(note.page_png(page, dpi), "rb")  # noqa: SIM115
-    cache.touch(f.name)
-    response = FileResponse(f, content_type="image/png")
-    del response["Content-Disposition"]
+def background(request, note):
+    """The note's background PDF, which the editor renders with PDF.js. It reads the file in pieces: a request may
+    ask for one byte range and gets 206 with that slice. The URL carries a version, so ranges never mix two files."""
+    return _ranged(request, note.bg)
+
+
+@require_GET
+@with_note
+def view_pdf(request, note):
+    """The lighter viewing copy of a scanned background, in ranges like background()."""
+    dpi = request.GET.get("dpi", str(viewcopy.DPI))
+    path = note.view(int(dpi)) if dpi in {str(d) for d in viewcopy.DPIS} else None
+    return _ranged(request, path) if path else not_found()
+
+
+def _ranged(request, path):
+    f = open(path, "rb")  # noqa: SIM115
+    size = os.fstat(f.fileno()).st_size
+    m = RANGE.fullmatch(request.headers.get("Range", ""))
+    if not m or not (m[1] or m[2]):
+        response = FileResponse(f, content_type="application/pdf")
+        del response["Content-Disposition"]
+        response["Accept-Ranges"] = "bytes"
+        return response
+    if m[1]:
+        start, end = int(m[1]), min(int(m[2]) if m[2] else size - 1, size - 1)
+    else:  # the last N bytes
+        start, end = max(0, size - int(m[2])), size - 1
+    if start >= size or start > end:
+        f.close()
+        response = HttpResponse(status=416)
+        response["Content-Range"] = f"bytes */{size}"
+        return response
+    f.seek(start)
+    response = StreamingHttpResponse(_slice(f, end - start + 1), status=206, content_type="application/pdf")
+    response["Content-Length"] = str(end - start + 1)
+    response["Content-Range"] = f"bytes {start}-{end}/{size}"
+    response["Accept-Ranges"] = "bytes"
     return response
 
 
@@ -522,3 +609,137 @@ def export(request, note):
     out = note.export(req.get("chapter"), library(request).settings(request.user.pk).get("markerHidesPaper", True))
     url = "exports/" + urllib.parse.quote(os.path.basename(out))
     return json_response({"pdf": out, "name": os.path.basename(out), "url": url, "download": note.library})
+
+
+# ---------------- agents ----------------
+# Read-only routes for agents: list notes, read a page as a picture with its handwriting or as printed text, and
+# search the printed text across notes. With accounts on, an agent sends a token made on the Account page
+# (Authorization: Bearer pl_...); the token opens only these routes (middleware.AGENT). With accounts off, the
+# LAN password protects them like every other route. Pages are numbered from 1 here, as people count them.
+AGENT_DPI = 110
+SEARCH_BUDGET = 20  # seconds of reading notes' text per cross-note search
+SEARCH_COLD = 3  # notes whose text is read for the first time per search
+
+
+def _agent_note(record, folders):
+    path, f = [], folders.get(record.folder_id)
+    while f is not None and len(path) < 50:
+        path.insert(0, f["name"])
+        f = folders.get(f["parent"])
+    return {"id": record.pk, "name": record.name, "folder": " / ".join(path), "pages": record.info.get("pages")}
+
+
+@require_GET
+@library_only
+def agent_notes(request):
+    lib = library(request)
+    folders = {f["id"]: f for f in lib.folders(request.user.pk)}
+    return json_response([_agent_note(r, folders) for r in lib.owned_notes(request.user.pk).order_by("name")])
+
+
+@require_GET
+@library_only
+@with_note
+def agent_note(request, note):
+    record = library(request).owned_note(note.id, request.user.pk)
+    folders = {f["id"]: f for f in library(request).folders(request.user.pk)}
+    chapters = [{"title": c["title"], "path": c["path"], "page": c["page"] + 1, "end": c["end"]} for c in note.chapters]
+    return json_response({**_agent_note(record, folders), "pages": len(note.ink["pages"]), "chapters": chapters})
+
+
+def _page_number(note, n):
+    if not 1 <= n <= len(note.ink["pages"]):
+        raise ValueError("no such page")
+    return n - 1
+
+
+@require_GET
+@library_only
+@with_note
+def agent_page_png(request, note, n):
+    """Page n with its handwriting, highlights and images, as the PDF export draws them."""
+    try:
+        page = _page_number(note, int(n))
+        dpi = min(max(int(request.GET.get("dpi", AGENT_DPI)), 30), 300)
+    except ValueError:
+        return not_found(error="no such page")
+    marker = bool(library(request).settings(request.user.pk).get("markerHidesPaper", True))
+    return send(note.page_png(page, dpi, marker), "image/png")
+
+
+@require_GET
+@library_only
+@with_note
+def agent_page_text(request, note, n):
+    """Page n's printed text, one PDF line per line. Handwriting isn't text yet: read the picture for that."""
+    try:
+        page = _page_number(note, int(n))
+    except ValueError:
+        return not_found(error="no such page")
+    return send(findmod.page_text(note.words(), page), "text/plain; charset=utf-8")
+
+
+@require_GET
+@library_only
+def agent_search(request):
+    """The query in the printed text of every note: hits with note, page and snippet. A note's text is read the first
+    time it's searched, which takes seconds for a long book, so one search reads at most a few new notes and stops
+    after SEARCH_BUDGET seconds; `skipped` lists the notes it didn't reach, and searching again reaches them."""
+    query = request.GET.get("q", "")
+    if not query.strip() or len(query) > findmod.MAX_QUERY:
+        return json_response({"error": "bad query"}, 400)
+    lib = library(request)
+    records = list(lib.owned_notes(request.user.pk).order_by("name"))
+    hits, skipped, cold, start = [], [], 0, time.monotonic()
+    for record in records:
+        if len(hits) >= findmod.MAX_HITS or time.monotonic() - start > SEARCH_BUDGET:
+            skipped.append(record.pk)
+            continue
+        note = lib.get(record.pk, request.user.pk)
+        if note is None:
+            continue
+        if not (note.cache / "words.tsv").exists():
+            if cold >= SEARCH_COLD:
+                skipped.append(record.pk)
+                continue
+            cold += 1
+        try:
+            found, _ = findmod.search(note.words(), query)
+        except WorkerError:
+            skipped.append(record.pk)
+            continue
+        for h in found[: findmod.MAX_HITS - len(hits)]:
+            hits.append(
+                {
+                    "note": record.pk,
+                    "name": record.name,
+                    "page": h["page"] + 1,
+                    **{k: h[k] for k in ("before", "match", "after")},
+                }
+            )
+    return json_response({"hits": hits, "searched": len(records) - len(skipped), "skipped": skipped})
+
+
+# ---------------- agent tokens (the Account page) ----------------
+@library_only
+def account_tokens(request):
+    if request.method == "POST":
+        return create_token(request)
+    if request.method != "GET":
+        return json_response({"error": "method not allowed"}, 405)
+    tokens = AgentToken.objects.filter(user=request.user).order_by("-created")
+    return json_response([t.info() for t in tokens])
+
+
+@post_api
+def create_token(request):
+    if AgentToken.objects.filter(user=request.user).count() >= 20:
+        return json_response({"error": "20 tokens at most: revoke one first"}, 400)
+    token, key = AgentToken.make(request.user, str(body_json(request).get("name", "")))
+    return json_response({**token.info(), "token": key})
+
+
+@post_api
+def revoke_token(request, tid):
+    deleted, _ = AgentToken.objects.filter(user=request.user, pk=int(tid)).delete()
+    return json_response({"ok": True}) if deleted else not_found(error="no such token")

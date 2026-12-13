@@ -26,14 +26,15 @@ from pathlib import Path
 import pikepdf
 from django.db import DataError, transaction
 
+import find
 import ink as inkmod
 import outline
 import render
 import snap as snapmod
+import viewcopy
 from notes.models import Folder, UserSettings
 from notes.models import Note as NoteRecord
 from worker import Worker, cache_root, images, read_result
-from worker_task import page_png
 
 MAX_UPLOAD = 300 * 1024 * 1024
 
@@ -56,8 +57,21 @@ COMPOSED = "note.bg.pdf"  # the `source` of a note made from other notes: it has
 STORED = ("note.ink.json", "note.ink.json.orig")  # plus the uploaded source.*: what counts against a quota
 
 
+_VIEWS: set[str] = set()  # viewing copies being made
+_VIEWS_LOCK = threading.Lock()
+
+
+def _building(path):
+    """True for the one caller that should start making this copy."""
+    with _VIEWS_LOCK:
+        if str(path) in _VIEWS:
+            return False
+        _VIEWS.add(str(path))
+        return True
+
+
 class Note:
-    """One ink file plus its background PDF; caches page images and text lines."""
+    """One ink file plus its background PDF; caches text lines."""
 
     def __init__(self, nid, path, name, worker=None):
         self.id, self.path, self.name, self.worker = nid, path, name, worker
@@ -66,15 +80,16 @@ class Note:
         self.bg = (
             os.path.join(os.path.dirname(path), "note.bg.pdf") if worker else inkmod.background_path(path, self.ink)
         )
-        st = os.stat(self.bg)  # a rebuilt background gets a fresh cache, not old page images
+        st = os.stat(self.bg)  # a rebuilt background gets a fresh cache and a new URL
         key = hashlib.sha256(f"{os.path.abspath(self.bg)}|{st.st_mtime_ns}|{st.st_size}".encode()).hexdigest()
+        self.bg_version = key[:16]
         cache = worker.cache if worker else cache_root()
         self.cache = cache / "notes" / key
         self.cache.mkdir(parents=True, exist_ok=True)
         self.export_dir = self.cache / "exports" if worker else Path(path).resolve().parent
         self.images = inkmod.images_dir(path)
-        self.locks = {}
-        self.guard = threading.Lock()
+        self.guard = threading.Lock()  # one save at a time, so the version check and the write go together
+        self._version = None
 
     @cached_property
     def sizes(self):
@@ -104,27 +119,87 @@ class Note:
         with path.open() as f:
             return json.load(f)
 
-    def page_png(self, i, dpi):
-        out = self.cache / ("t%d-%d.png" % (i, dpi))  # transparent background
-        if not out.exists():
-            with self.guard:
-                lock = self.locks.setdefault(out, threading.Lock())
-            with lock:  # one render per image; different pages render in parallel
-                if not out.exists():
-                    out.parent.mkdir(parents=True, exist_ok=True)  # the cache purge may have removed it
-                    if self.worker:
-                        with self.worker.task("page", self.id, page=i, dpi=dpi) as output:
-                            (output / "page.png").replace(out)
-                    else:
-                        page_png(self.bg, out.with_suffix(""), i, dpi)
-        return out
+    def view(self, dpi=viewcopy.DPI):
+        """The lighter copy of a scanned background the editor shows (see viewcopy.py), at one of viewcopy.DPIS, or
+        None while it is being made, or when it isn't worth making. The first call starts it in the background: the
+        editor opens with the original meanwhile, and the next visit gets the copy."""
+        path, none = self.cache / f"view-{dpi}.pdf", self.cache / f"view-{dpi}.none"
+        if path.exists():
+            with contextlib.suppress(OSError):
+                os.utime(path)  # in use: the cache purge keeps it
+            return path
+        if not none.exists() and _building(path):
+            threading.Thread(target=self._make_view, args=(path, none, dpi), daemon=True).start()
+        return None
 
-    def save(self, ink):
-        self.ink = ink
-        bak = self.path + ".orig"
-        if not os.path.exists(bak):
-            shutil.copyfile(self.path, bak)  # keep the very first version once
-        inkmod.save(ink, self.path)
+    def _make_view(self, path, none, dpi):
+        try:
+            if self.worker:
+                with self.worker.task("view", self.id, dpi=dpi) as output:
+                    kept = read_result(output)["kept"]
+                    if kept:
+                        (output / "view.pdf").replace(path)
+            else:
+                part = path.with_name(f"view.{os.getpid()}.part")
+                kept = viewcopy.make(self.bg, part, dpi=dpi)["kept"]
+                if kept:
+                    part.replace(path)
+        except Exception:  # a failed copy only means the editor keeps the original
+            kept = False
+        try:
+            if not kept:
+                none.touch()
+        except OSError:
+            pass  # the cache went away meanwhile
+        finally:
+            _VIEWS.discard(str(path))
+
+    def words(self):
+        """The words file for search (see find.py), made on first use."""
+        path = self.cache / "words.tsv"
+        with find.lock(path):
+            if not path.exists():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if self.worker:
+                    with self.worker.task("words", self.id) as output:
+                        (output / "words.tsv").replace(path)
+                else:  # write aside and rename, so another process searching alongside never reads half a file
+                    part = path.with_name(f"words.{os.getpid()}.part")
+                    find.extract(self.bg, part)
+                    part.replace(path)
+        with contextlib.suppress(OSError):
+            os.utime(path)  # in use: the cache purge keeps it
+        return path
+
+    @property
+    def version(self):
+        """Changes with every save. The editor sends the version its ink came from, so a save from an old copy (one
+        kept for offline reading, or a second device) can't silently overwrite newer ink."""
+        if self._version is None:  # a hash, not the mtime: file times can be coarser than two quick saves
+            with open(self.path, "rb") as f:
+                self._version = hashlib.file_digest(f, "blake2b").hexdigest()[:24]
+        return self._version
+
+    def save(self, ink, expected=None):
+        """Writes the ink and returns the new version; None, writing nothing, if `expected` is given and the ink
+        changed since that version."""
+        with self.guard:
+            if expected is not None and expected != self.version:
+                return None
+            self.ink = ink
+            bak = self.path + ".orig"
+            if not os.path.exists(bak):
+                shutil.copyfile(self.path, bak)  # keep the very first version once
+            inkmod.save(ink, self.path)
+            self._version = None
+            return self.version
+
+    def page_png(self, page, dpi, marker_hides_paper=True):
+        """One page (0-based) with its ink as PNG bytes, rendered by the worker."""
+        if not self.worker:
+            raise ValueError("pages are rendered only in a library")
+        with self.worker.task("page", self.id, page=page, dpi=dpi, marker=bool(marker_hides_paper)) as output:
+            return (output / "page.png").read_bytes()
 
     def export(self, chapter_index=None, marker_hides_paper=True):
         self.export_dir.mkdir(parents=True, exist_ok=True)
@@ -145,6 +220,14 @@ class Note:
 
     def _export_path(self, parts):
         return str(self.export_dir / (" - ".join(safe_name(p) for p in [self.name, *parts]) + ".pdf"))
+
+
+def note_cache(bg, worker=None):
+    """The cache folder Note.__init__ gives the note with this background, for a note nobody has open. Keep the
+    two in step: the account deletion test fails if they differ."""
+    st = os.stat(bg)
+    key = hashlib.sha256(f"{os.path.abspath(bg)}|{st.st_mtime_ns}|{st.st_size}".encode()).hexdigest()
+    return (worker.cache if worker else cache_root()) / "notes" / key
 
 
 def copy_images(output, folder):
@@ -524,6 +607,21 @@ class Library:
                 shutil.move(self.note_dir(nid), dest)
             self.notes.pop(nid, None)
         return True
+
+    def remove_owner(self, user):
+        """Accounts on: deletes a user with their notes, folders and settings, and removes the notes' files and
+        caches at once. Returns how many notes went."""
+        with self.lock, transaction.atomic():
+            nids = list(self.owned_notes(user.pk).values_list("pk", flat=True))
+            caches = []
+            for nid in nids:
+                self.notes.pop(nid, None)
+                with contextlib.suppress(OSError):
+                    caches.append(note_cache(os.path.join(self.note_dir(nid), "note.bg.pdf"), self.worker))
+            user.delete()  # notes, folders, settings, quota, email addresses and Google links go with it
+        for path in [*map(self.note_dir, nids), *caches]:
+            shutil.rmtree(path, ignore_errors=True)
+        return len(nids)
 
     def move_note(self, nid, owner_id, folder_id):
         """Puts a note in one of the owner's folders, or at the top level for None. False if either is not theirs."""

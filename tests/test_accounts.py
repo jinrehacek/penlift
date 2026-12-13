@@ -187,7 +187,7 @@ def test_quota(accounts, tmp_path):
     nid = c.json("GET", "/api/notes")[1][0]["id"]
     ink = c.json("GET", f"/n/{nid}/ink")[1]["ink"]
     ink["pages"][0]["strokes"].append({"tool": "pen", "color": "#000", "width": 5, "pts": [[1, 2, 0.5]] * 500})
-    assert c.json("POST", f"/n/{nid}/ink", ink) == (200, {"saved": True})
+    assert c.json("POST", f"/n/{nid}/ink", ink)[1]["saved"] is True
 
 
 def test_admin_takes_over_single_user_notes(start_both, tmp_path):
@@ -251,6 +251,51 @@ def test_admin_takes_over_single_user_notes(start_both, tmp_path):
         Instance.objects.filter(pk=1).update(notes_adopted=False)
 
 
+def test_agent_tokens_read_notes_and_nothing_else(accounts, tmp_path):
+    from test_server import Client
+
+    alice, bob = accounts(), accounts()
+    sign_up(alice)
+    sign_up(bob)
+    nid = upload(alice, tmp_path)[1]["id"]
+    theirs = upload(bob, tmp_path)[1]["id"]
+    status, made = alice.json("POST", "/api/account/tokens", {"name": "Claude"})
+    assert status == 200 and made["name"] == "Claude" and made["token"].startswith("pl_")
+    listed = alice.json("GET", "/api/account/tokens")[1]
+    assert [t["name"] for t in listed] == ["Claude"] and "token" not in listed[0]  # the key is shown once
+
+    agent = Client(alice.port)  # no session: only the token
+    auth = {"Authorization": f"Bearer {made['token']}"}
+    status, notes = agent.json("GET", "/api/agent/notes", headers=auth)
+    assert status == 200 and [(n["id"], n["name"], n["pages"]) for n in notes] == [(nid, "Lecture", 1)]
+    status, note = agent.json("GET", f"/api/agent/notes/{nid}", headers=auth)
+    assert (status, note["pages"], note["chapters"][0]["page"]) == (200, 1, 1)
+    r = agent.get(f"/api/agent/notes/{nid}/pages/1.png?dpi=72", headers=auth)
+    assert (r.status, r.headers["Content-Type"], r.data[:8]) == (200, "image/png", b"\x89PNG\r\n\x1a\n")
+    width = int.from_bytes(r.data[16:20], "big")
+    assert abs(width - 595) <= 1  # an A4 page at 72 dpi
+    r = agent.get(f"/api/agent/notes/{nid}/pages/1.txt", headers=auth)
+    assert r.status == 200 and r.data.decode().splitlines()[0].startswith("lorem ipsum dolor")
+    assert agent.get(f"/api/agent/notes/{nid}/pages/2.png", headers=auth).status == 404
+    status, found = agent.json("GET", "/api/agent/search?q=consectetur", headers=auth)
+    assert status == 200 and found["skipped"] == [] and found["searched"] == 1
+    assert len(found["hits"]) == 40 and found["hits"][0]["note"] == nid and found["hits"][0]["page"] == 1
+
+    # the token opens nothing else, and nobody else's notes
+    for path in ("/api/notes", "/api/account/archive", "/api/account/tokens", f"/n/{nid}/ink", "/admin/"):
+        assert agent.get(path, headers=auth).status in (302, 401), path
+    assert agent.get(f"/api/agent/notes/{theirs}", headers=auth).status == 404
+    assert agent.get(f"/api/agent/notes/{theirs}/pages/1.png", headers=auth).status == 404
+    assert agent.request("POST", "/api/agent/notes", b"{}", auth).status != 200
+    assert agent.get("/api/agent/notes", headers={"Authorization": "Bearer pl_forged"}).status == 401
+    assert agent.get("/api/agent/notes").status == 401
+
+    # revoking ends it
+    assert alice.json("POST", f"/api/account/tokens/{made['id']}/revoke") == (200, {"ok": True})
+    assert agent.get("/api/agent/notes", headers=auth).status == 401
+    assert bob.json("POST", f"/api/account/tokens/{made['id']}/revoke")[0] == 404
+
+
 def test_admin_uses_the_login_page(accounts):
     c = accounts()
     r = c.get("/admin/")
@@ -261,13 +306,76 @@ def test_admin_uses_the_login_page(accounts):
     assert c.get("/admin/login/").status == 403  # logged in, but not an admin
 
 
+def test_deleting_an_account_removes_everything(accounts, tmp_path):
+    from allauth.account.models import EmailAddress
+    from django.contrib.auth import get_user_model
+
+    from notes.models import Folder, UserSettings
+
+    alice, bob = accounts(), accounts()
+    email = sign_up(alice)
+    sign_up(bob)
+    nid = upload(alice, tmp_path)[1]["id"]
+    kept = upload(bob, tmp_path)[1]["id"]
+    assert alice.json("POST", "/api/folders", {"name": "Term 1"})[0] == 200
+    assert alice.json("POST", "/api/settings", {"favs": [1]}) == (200, {"ok": True})
+    assert alice.json("GET", f"/n/{nid}/ink")[0] == 200  # opened: the note has a cache folder now
+    caches = tmp_path / "cache" / "notes"
+    assert len(list(caches.iterdir())) == 1
+    pk = get_user_model().objects.get(email=email).pk
+
+    assert alice.json("POST", "/api/account/delete", {"password": "wrong password"}) == (
+        400,
+        {"error": "Wrong password."},
+    )
+    assert (tmp_path / "data" / "notes" / nid).exists()
+    assert alice.json("POST", "/api/account/delete", {"password": PASSWORD}) == (200, {"ok": True})
+
+    assert alice.get("/api/notes").status == 401  # logged out
+    assert not (tmp_path / "data" / "notes" / nid).exists()
+    assert list(caches.iterdir()) == []
+    assert not get_user_model().objects.filter(email=email).exists()
+    assert not EmailAddress.objects.filter(email=email).exists()
+    assert not Folder.objects.filter(owner_id=pk).exists()
+    assert not UserSettings.objects.filter(user_id=pk).exists()
+    status, _ = accounts().json("POST", f"{API}/auth/login", {"email": email, "password": PASSWORD})
+    assert status == 400
+    # nobody else loses anything
+    assert [n["id"] for n in bob.json("GET", "/api/notes")[1]] == [kept]
+    assert (tmp_path / "data" / "notes" / kept).exists()
+
+
+def test_account_deletion_is_rate_limited(accounts):
+    c = accounts()
+    sign_up(c)
+    for _ in range(5):
+        assert c.json("POST", "/api/account/delete", {"password": "guess"})[0] == 400
+    assert c.json("POST", "/api/account/delete", {"password": PASSWORD})[0] == 429
+    assert c.json("GET", "/api/account")[1]["user"] is not None
+
+
+def test_the_only_admin_cannot_delete_their_account(accounts):
+    c = accounts()
+    server.create_admin("first@example.com", PASSWORD)
+    assert c.json("POST", f"{API}/auth/login", {"email": "first@example.com", "password": PASSWORD})[0] == 200
+    assert c.json("POST", "/api/account/delete", {"password": PASSWORD}) == (
+        409,
+        {"error": "You are the only admin. Make someone else an admin first."},
+    )
+    server.create_admin("second@example.com", PASSWORD)
+    assert c.json("POST", "/api/account/delete", {"password": PASSWORD}) == (200, {"ok": True})
+
+
 def test_accounts_off_hides_account_routes(start_both, tmp_path):
     c = start_both(str(tmp_path / "data"), accounts=False)
     assert c.json("GET", "/api/account") == (200, {"accounts": False})
     for path in ("/login", "/signup", "/account", "/admin/", f"{API}/auth/session", "/accounts/google/login/callback/"):
         assert c.get(path).status == 404, path
+    assert c.post("/api/account/delete", b"{}").status == 404
     r = c.get("/settings")  # settings belong to the implicit user then
     assert (r.status, r.headers["Content-Type"]) == (200, "text/html; charset=utf-8")
+    assert c.get("/api/account/tokens").status == 404  # no tokens: the LAN password covers agents too
+    assert c.json("GET", "/api/agent/notes") == (200, [])
 
 
 @pytest.fixture
@@ -399,3 +507,19 @@ def test_google_callback_is_public(accounts, google):
     r = accounts().get("/accounts/google/login/callback/?state=forged&code=x", headers={"Accept": "text/html"})
     assert r.status == 302
     assert "error=" in r.headers["Location"] and "next=" not in r.headers["Location"]
+
+
+def test_google_only_accounts_confirm_deletion_with_their_email(accounts, google):
+    from django.contrib.auth import get_user_model
+
+    c = accounts()
+    google_login(c, google, "leaving@gmail.com", sub="5005")
+    assert c.json("POST", "/api/account/delete", {"email": "someone@gmail.com"}) == (
+        400,
+        {"error": "That isn't your email address."},
+    )
+    assert c.json("POST", "/api/account/delete", {"email": " Leaving@gmail.com "}) == (200, {"ok": True})
+    assert not get_user_model().objects.filter(email="leaving@gmail.com").exists()
+    # the next Google login starts a fresh account
+    google_login(c, google, "leaving@gmail.com", sub="5005")
+    assert c.json("GET", "/api/account")[1]["user"]["email"] == "leaving@gmail.com"

@@ -22,16 +22,17 @@ from pathlib import Path
 from note_images import IMAGE_NAME
 from worker_sandbox import UNAVAILABLE
 
-DPIS = (144, 216, 300, 432, 600, 864)
 TASK = Path(__file__).with_name("worker_task.py").resolve()
 OUTPUTS = {
     "import": ("result.json", "note.ink.json", "note.bg.pdf", "thumb.png"),
     "compose": ("result.json", "note.bg.pdf", "thumb.png"),
-    "page": ("page.png",),
     "sizes": ("result.json",),
     "lines": ("result.json",),
+    "view": ("result.json", "view.pdf"),
+    "words": ("result.json", "words.tsv"),
     "chapters": ("result.json",),
     "export": ("result.json", "export.pdf"),
+    "page": ("result.json", "page.png"),
 }
 MESSAGES = {
     400: "bad request",
@@ -80,12 +81,6 @@ def limit(name, default):
 def _arguments(op, args):
     if not isinstance(args, dict):
         raise WorkerError(400)
-    if op == "page":
-        if type(args.get("page")) is not int or not 0 <= args["page"] < 2**31 or args.get("dpi") not in DPIS:
-            raise WorkerError(400)
-        if type(args["dpi"]) is not int:
-            raise WorkerError(400)
-        return {"page": args["page"], "dpi": args["dpi"]}
     if op == "import":
         if args.get("ext") not in (".pdf", ".sdocx"):
             raise WorkerError(400)
@@ -95,6 +90,17 @@ def _arguments(op, args):
         if (chapter is not None and type(chapter) is not int) or type(args.get("marker")) is not bool:
             raise WorkerError(400)
         return {"chapter": chapter, "marker": args["marker"]}
+    if op == "page":
+        page, dpi = args.get("page"), args.get("dpi")
+        if type(page) is not int or page < 0 or type(dpi) is not int or not 30 <= dpi <= 300:
+            raise WorkerError(400)
+        if type(args.get("marker")) is not bool:
+            raise WorkerError(400)
+        return {"page": page, "dpi": dpi, "marker": args["marker"]}
+    if op == "view":
+        if args.get("dpi") not in (150, 200) or type(args["dpi"]) is not int:  # viewcopy.DPIS
+            raise WorkerError(400)
+        return {"dpi": args["dpi"]}
     return {}
 
 
@@ -111,7 +117,7 @@ def _note_path(root, nid, op, args):
         inputs = ["compose.json", "note.ink.json"]
     else:
         inputs = ["note.bg.pdf"]
-    if op == "export":
+    if op in ("export", "page"):
         inputs.append("note.ink.json")
     for name in inputs:
         path = note / name
@@ -197,7 +203,8 @@ class LocalWorker:
                     shutil.rmtree(entry.path, ignore_errors=True)
 
     def _run(self, op, note, output, args):
-        programs = {"page": ["pdftocairo"], "import": ["pdftocairo"], "compose": ["pdftocairo"], "lines": ["pdftotext"]}
+        programs = {"import": ["pdftocairo"], "compose": ["pdftocairo"], "lines": ["pdftotext"], "words": ["pdftotext"]}
+        programs["page"] = ["pdftocairo"]
         poppler = {}
         for name in programs.get(op, ()):
             if not (exe := shutil.which(name)):

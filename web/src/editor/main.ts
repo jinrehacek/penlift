@@ -12,17 +12,20 @@ import {
   moveSelection,
   openSnapMenu,
   redoStack,
-  save,
+  saveExplicit,
   sel,
   select,
   swap,
   undoStack,
 } from "./edits";
+import { bindFind, closeFind, findOpen, findStep, openFind } from "./find";
 import { imagesOf } from "./geometry";
 import { shotDrop, shotInkChanged, shotQueueAdd } from "./inkshot";
 import { drag, onDown, onMove, onUp, PALM_MS, penLast, stopFling } from "./input";
+import { initKeep } from "./keep";
 import { HOME_ARROWS, keyScheme, keySheet, toolForKey } from "./keys";
-import { bindPanels, layoutPanels, toggleFocus } from "./panels";
+import { bindPanels, layoutPanels, OCC, toggleFocus } from "./panels";
+import { blankCanvas, dropBackground, openBackground } from "./pdf";
 import { liveInit, RAW, renderPage } from "./render";
 import { el, pages, S, status, width } from "./state";
 import { addFav, applyMarkerLook, FAVS, loadSettings, markFav, openSettingsMenu, setTool, tool, useFav } from "./tools";
@@ -45,6 +48,8 @@ async function init() {
   const r = (await (await fetch("ink")).json()) as { ink: Ink; meta: Meta };
   S.INK = r.ink;
   S.META = r.meta;
+  openBackground(S.META.bg);
+  void initKeep(!!S.META.library, S.META.bg);
   S.PW = S.INK.page_w;
   if (S.META.library) $("#home").hidden = false;
   guardLink($<HTMLAnchorElement>("#home"));
@@ -60,7 +65,10 @@ async function init() {
         if (pg.near) {
           sharpen(pg);
           if (!pg.shot) shotQueueAdd(pg);
-        } else shotDrop(pg);
+        } else {
+          shotDrop(pg);
+          dropBackground(pg);
+        }
       }),
     { rootMargin: "1500px" },
   );
@@ -78,8 +86,7 @@ async function init() {
     const paper = S.INK.pages[i] && S.INK.pages[i].paper;
     const under = el("svg", { viewBox: `0 0 ${S.PW} ${h}`, class: "under" });
     div.appendChild(under);
-    const img = document.createElement("img");
-    img.alt = "";
+    const img = blankCanvas(); // the background, drawn by pdf.ts
     div.appendChild(img);
     const svg = el("svg", { viewBox: `0 0 ${S.PW} ${h}` });
     // paper pages: an opaque paper-colored copy of every highlight, under the highlights (see applyMarkerLook)
@@ -135,6 +142,7 @@ async function init() {
       : "loaded · press ? for keyboard shortcuts",
   );
   loadTextbox();
+  requestAnimationFrame(resume);
   initToc().then(() => {
     $("#tocbtn").classList.toggle("on", document.body.classList.contains("toc-open"));
     tocCurrent();
@@ -152,9 +160,32 @@ async function init() {
           jump.value = String(pages.indexOf(anchorAt(innerWidth / 2, innerHeight / 3).pg) + 1);
         tocCurrent();
       });
+      clearTimeout(keepTimer);
+      keepTimer = window.setTimeout(keepPlace, KEEP_MS);
     },
     { passive: true },
   );
+}
+// ---------- reopening a note returns to where the reader left it, per note and per browser ----------
+const KEEP_MS = 400;
+let keepTimer = 0;
+const placeKey = () => "pos:" + location.pathname;
+function keepPlace() {
+  if (!pages.length) return;
+  const a = anchorAt(innerWidth / 2, OCC.top + 4);
+  try {
+    localStorage.setItem(placeKey(), JSON.stringify({ page: pages.indexOf(a.pg), fy: Math.max(0, a.fy) }));
+  } catch {}
+}
+function resume() {
+  let at: { page: number; fy: number } | null = null;
+  try {
+    at = JSON.parse(localStorage.getItem(placeKey()) || "null");
+  } catch {}
+  if (!at || !(at.page > 0 || at.fy > 0)) return;
+  const pg = pages[Math.max(0, Math.min(pages.length - 1, at.page | 0))];
+  const r = pg.div.getBoundingClientRect();
+  scrollBy(0, r.top + Math.min(1, at.fy) * r.height - OCC.top - 4);
 }
 // the width slider's change handler; typing a width in #wval calls it with the number
 function widthChanged(typed: unknown) {
@@ -205,12 +236,13 @@ addEventListener("click", (e) => {
 addEventListener("resize", () => {
   if (zoomMode) zoomTo(zoomMode);
 });
-$("#save").onclick = save;
+$("#save").onclick = () => void saveExplicit();
 $("#snap").onclick = openSnapMenu;
 $("#export").onclick = () => exportPdf(null);
 $("#favadd").onclick = addFav;
 $("#tocbtn").onclick = toggleToc;
 $("#setbtn").onclick = openSettingsMenu;
+bindFind();
 bindPanels();
 
 addEventListener(
@@ -306,6 +338,19 @@ addEventListener("keyup", (e) => {
 });
 addEventListener("blur", glideStop);
 addEventListener("keydown", (e) => {
+  const findKey = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "f";
+  if (findKey && !document.querySelector("dialog[open]")) {
+    e.preventDefault(); // the browser's own find can't see the page text: it is drawn on a canvas
+    openFind();
+    return;
+  }
+  if (e.key === "F3" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "g")) {
+    if (findOpen()) {
+      e.preventDefault();
+      findStep(e.shiftKey);
+    }
+    return;
+  }
   if ((e.target as HTMLElement).tagName === "INPUT" || (e.target as HTMLElement).tagName === "SELECT") return;
   if (document.querySelector("dialog[open]")) return; // an open dialog takes the keys; Escape closes it
   let k = e.key.toLowerCase();
@@ -346,7 +391,7 @@ addEventListener("keydown", (e) => {
     swap(redoStack, undoStack);
   } else if (mod && k === "s") {
     e.preventDefault();
-    save();
+    void saveExplicit();
   } else if (mod && k === "a" && sel.page >= 0) {
     e.preventDefault();
     select(
@@ -354,6 +399,7 @@ addEventListener("keydown", (e) => {
       [...S.INK.pages[sel.page].strokes, ...imagesOf(sel.page)].map((x) => x.id),
     );
   } else if (k === "delete" || k === "backspace") deleteSelection();
+  else if (k === "escape" && findOpen() && !sel.ids.size) closeFind();
   else if (k === "escape") {
     select(-1, []);
     $("#cpop").classList.remove("open");

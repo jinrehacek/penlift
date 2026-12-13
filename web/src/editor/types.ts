@@ -1,4 +1,5 @@
 // Shapes of the editor's data: the ink JSON from the server, its page records and settings.
+import type { RenderTask } from "pdfjs-dist";
 import type { UnsavedPref } from "../common";
 
 /** A point in page units: [x, y, pressure] on strokes, [x, y] on lasso loops and cleaned paths. */
@@ -15,7 +16,8 @@ export interface Stroke {
   alpha: number;
   width: number;
   pts: Pt[];
-  /** Samsung fountain-pen width factor per point (same length as `pts` when present). */
+  /** Width factor per point (same length as `pts` when present): Samsung's fountain pen, or a stroke written
+   * here like Concepts. */
   wf?: number[];
 }
 
@@ -50,6 +52,10 @@ export interface Meta {
   /** Page boxes in PDF points: [x0, y0, x1, y1]. */
   sizes: number[][];
   library?: boolean;
+  /** The background PDF's URL, with a version so a rebuilt file gets a new one. */
+  bg: string;
+  /** The ink's version on the server; a save names it (If-Match) so it can't overwrite newer ink. */
+  version?: string;
   [key: string]: unknown;
 }
 
@@ -71,10 +77,12 @@ export interface Page {
   /** Within the IntersectionObserver's margin of the view. */
   near: boolean;
   under: SVGSVGElement;
-  img: HTMLImageElement;
+  /** The background canvas (see pdf.ts). */
+  img: HTMLCanvasElement;
   gPaper: SVGGElement | null;
-  /** Resolution of the background image being fetched. */
+  /** Resolution of the background being drawn, and its render. */
   loading?: number;
+  task?: RenderTask | null;
   /** The ink bitmap shown while pinching, its context and scale. */
   shot?: HTMLCanvasElement | null;
   shotC?: CanvasRenderingContext2D | null;
@@ -96,11 +104,13 @@ export interface Selection {
   ids: Set<string>;
 }
 
-/** An undo step: one page's strokes and images as JSON, or every page's (`pi` -1) for snap and unsnap. */
-export interface UndoEntry {
-  pi: number;
-  data: string;
-}
+/** An undo step: one page's strokes and images as JSON, or every page's (`pi` -1) for snap and unsnap.
+ * A pen stroke just drawn is cheaper to record: `add` (undo takes it off the page again), and its inverse
+ * `readd` (redo puts it back at index `at`). */
+export type UndoEntry =
+  | { pi: number; data: string }
+  | { pi: number; add: Stroke }
+  | { pi: number; readd: Stroke; at: number };
 
 /** Transform of the live canvas for the stroke being drawn. */
 export interface LiveStroke {
@@ -109,6 +119,13 @@ export interface LiveStroke {
   k: number;
   drawn: number;
   hl: boolean;
+  /** draws the line from the curve to the pen (pens only, not in ?ink=classic) */
+  ahead: boolean;
+  /** with a pen: extrapolates the reports a few ms ahead */
+  predict: ((p: { x: number; y: number }, t: number) => { x: number; y: number }) | null;
+  /** where the line ahead ends, in client px */
+  at: { x: number; y: number };
+  settle: number;
 }
 
 interface DragBase {
@@ -239,6 +256,7 @@ export interface Settings {
   favorites?: Fav[];
   layout?: Layout;
   markerHidesPaper?: boolean;
+  writeLike?: "samsung" | "concepts"; // how pressure sets the width of new pen strokes (default samsung)
   unsaved?: UnsavedPref;
   keys?: "standard" | "home";
   clearSides?: boolean; // the page keeps clear of side panels and the chapters list (default on)

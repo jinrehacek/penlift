@@ -1,6 +1,7 @@
 // biome-ignore-all lint/style/useTemplate: code moved as is from editor.html
 import { $, UNSAVED_DEFAULT, updateSettings } from "../common";
 import { penOnly, setFingerPref } from "./input";
+import { offlineHere, toggleKept } from "./keep";
 import { labelToolKeys } from "./keys";
 import { layoutPanels, placePop, toggleFocus } from "./panels";
 import { pages, status, width } from "./state";
@@ -127,6 +128,7 @@ export const addFav = () => {
 // at every zoom step.)
 const markerHidesPaper = () => SETTINGS.markerHidesPaper !== false;
 export const unsavedPref = () => SETTINGS.unsaved ?? UNSAVED_DEFAULT;
+export const writeLike = () => (SETTINGS.writeLike === "concepts" ? "concepts" : "samsung");
 export const clearSides = () => SETTINGS.clearSides !== false;
 export const clearEnds = () => SETTINGS.clearEnds !== false;
 export function applyMarkerLook(pg: Page) {
@@ -153,6 +155,19 @@ export const openSettingsMenu = (e: MouseEvent) => {
     status(markerHidesPaper() ? "marker hides paper dots" : "paper dots show through the marker");
   };
   m.appendChild(b);
+  const w = document.createElement("button");
+  w.innerHTML = `<span>${writeLike() === "concepts" ? "✓ " : ""}Write like Concepts</span><kbd>new strokes</kbd>`;
+  w.title =
+    "On: pressure changes the pen's width by at most 12%. Off: like Samsung Notes, a light touch draws half as wide";
+  w.onclick = () => {
+    m.classList.remove("open");
+    SETTINGS.writeLike = writeLike() === "concepts" ? "samsung" : "concepts";
+    void updateSettings({ writeLike: SETTINGS.writeLike }).then((ok) => {
+      if (!ok) status("could not save settings");
+    });
+    status(writeLike() === "concepts" ? "new strokes: write like Concepts" : "new strokes: write like Samsung Notes");
+  };
+  m.appendChild(w);
   const f = document.createElement("button");
   f.innerHTML = `<span>${penOnly() ? "✓ " : ""}Only the pen draws</span><kbd>this device</kbd>`;
   f.title =
@@ -172,6 +187,16 @@ export const openSettingsMenu = (e: MouseEvent) => {
     status("focus mode · Shift+D or the edge brings the toolbar back");
   };
   m.appendChild(fm);
+  if (offlineHere.available) {
+    const k = document.createElement("button");
+    k.innerHTML = `<span>${offlineHere.kept ? "✓ " : ""}Keep offline</span><kbd>this device</kbd>`;
+    k.title = "Download this note so it opens without a connection. Logging out removes it.";
+    k.onclick = () => {
+      m.classList.remove("open");
+      void toggleKept();
+    };
+    m.appendChild(k);
+  }
   m.appendChild(document.createElement("hr"));
   const keys = document.createElement("button");
   keys.innerHTML = "<span>Keyboard shortcuts</span><kbd>?</kbd>";

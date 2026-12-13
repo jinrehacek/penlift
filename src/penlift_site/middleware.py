@@ -19,8 +19,12 @@ PUBLIC = re.compile(
 )
 # These paths exist only while accounts are on.
 ACCOUNTS_ONLY = re.compile(
-    r"^/(?:(?:login|signup|verify|reset|account|api/account/(?:archive|remember))$|_allauth/|accounts/|admin/)"
+    r"^/(?:(?:login|signup|verify|reset|account|api/account/(?:archive|remember|delete))$|_allauth/|accounts/|admin/)"
 )
+TOKENS = re.compile(r"^/api/account/tokens(?:/\d+/revoke)?$")  # accounts only as well
+# The only paths an agent token opens (accounts on). Everything else needs a login, so a token can't download the
+# whole library, change a note or reach the admin.
+AGENT = re.compile(r"^/api/agent/")
 
 
 def accounts_on(request):
@@ -65,10 +69,19 @@ def require_user(get_response):
 
     def middleware(request):
         if not accounts_on(request):
-            if ACCOUNTS_ONLY.match(request.path_info):
+            if ACCOUNTS_ONLY.match(request.path_info) or TOKENS.match(request.path_info):
                 return JsonResponse({}, status=404)
             username = request.META.get("penlift.test_username", IMPLICIT_USER)
             request.user = SimpleLazyObject(lambda: get_user_model().objects.get(username=username))
+            return get_response(request)
+        auth = request.headers.get("Authorization", "")
+        if AGENT.match(request.path_info) and auth.startswith("Bearer "):
+            from .models import AgentToken
+
+            user = AgentToken.user_for(auth[7:].strip())
+            if user is None:
+                return JsonResponse({"error": "unknown or revoked token"}, status=401)
+            request.user = user
             return get_response(request)
         if request.user.is_authenticated or PUBLIC.match(request.path_info):
             return get_response(request)

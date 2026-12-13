@@ -168,7 +168,7 @@ def make_server(
         application(lib, password, accounts=accounts, test_username=test_username),
         host=host,
         port=port,
-        threads=8,  # page images render in parallel while the editor scrolls
+        threads=8,  # the editor fetches page ranges in parallel while a slow request (export, first search) runs
         max_request_body_size=MAX_UPLOAD,
         ident="penlift",
         **proxy,
