@@ -348,14 +348,31 @@ def test_text_box_and_chapters(lib, note):
     assert [(c["title"], c["path"]) for c in chapters] == [("Chapter 1", "Chapter 1"), ("Chapter 2", "Chapter 2")]
 
 
-def test_page_images(lib, note):
-    r = lib.get(f"/n/{note}/bg/1.png?dpi=144")
-    assert (r.status, r.headers["Content-Type"]) == (200, "image/png")
-    assert r.headers["Cache-Control"] == "no-store"
-    assert r.data.startswith(b"\x89PNG")
-    assert lib.get(f"/n/{note}/bg/0.png").status == 200  # the lowest tier by default
-    for bad in ("bg/2.png", "bg/0.png?dpi=100", "bg/0.png?dpi=x", "bg/-1.png"):
-        assert lib.get(f"/n/{note}/{bad}").status == 404, bad
+def test_background_pdf_in_ranges(lib, note):
+    url = f"/n/{note}/" + lib.json("GET", f"/n/{note}/ink")[1]["meta"]["bg"]
+    assert url.startswith(f"/n/{note}/bg.pdf?v=")
+    whole = lib.get(url)
+    assert (whole.status, whole.headers["Content-Type"]) == (200, "application/pdf")
+    assert whole.headers["Accept-Ranges"] == "bytes"
+    assert whole.data.startswith(b"%PDF")
+    with pikepdf.open(io.BytesIO(whole.data)) as pdf:
+        assert pdf.is_linearized  # page 1 first, so PDF.js needs fewer ranges to show it
+    size = len(whole.data)
+
+    def ranged(spec):
+        return lib.request("GET", url, headers={"Range": spec})
+
+    r = ranged("bytes=0-99")
+    assert (r.status, r.data, r.headers["Content-Range"]) == (206, whole.data[:100], f"bytes 0-99/{size}")
+    r = ranged("bytes=-10")  # the last ten bytes
+    assert (r.status, r.data) == (206, whole.data[-10:])
+    r = ranged(f"bytes=100-{size + 1000}")  # an end past the file stops at the file
+    assert (r.status, r.data) == (206, whole.data[100:])
+    assert r.headers["Content-Length"] == str(size - 100)
+    r = ranged(f"bytes={size}-")
+    assert (r.status, r.headers["Content-Range"]) == (416, f"bytes */{size}")
+    assert ranged("bytes=0-1,5-9").status == 200  # several ranges: the whole file
+    assert ranged("pages=1").status == 200
 
 
 def test_snapping(lib, note):
@@ -508,7 +525,7 @@ def test_note_routes_hide_other_users_notes(start, tmp_path, lib, note):
         ("GET", "/n/{}/ink", None),
         ("GET", "/n/{}/textbox", None),
         ("GET", "/n/{}/chapters", None),
-        ("GET", "/n/{}/bg/0.png", None),
+        ("GET", "/n/{}/bg.pdf", None),
         ("GET", "/n/{}/" + export, None),
         ("GET", "/api/notes/{}/thumb.png", None),
         ("POST", "/n/{}/ink", {**ink, "pages": []}),

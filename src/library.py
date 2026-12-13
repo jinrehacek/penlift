@@ -33,7 +33,6 @@ import snap as snapmod
 from notes.models import Folder, UserSettings
 from notes.models import Note as NoteRecord
 from worker import Worker, cache_root, images, read_result
-from worker_task import page_png
 
 MAX_UPLOAD = 300 * 1024 * 1024
 
@@ -57,7 +56,7 @@ STORED = ("note.ink.json", "note.ink.json.orig")  # plus the uploaded source.*: 
 
 
 class Note:
-    """One ink file plus its background PDF; caches page images and text lines."""
+    """One ink file plus its background PDF; caches text lines."""
 
     def __init__(self, nid, path, name, worker=None):
         self.id, self.path, self.name, self.worker = nid, path, name, worker
@@ -66,15 +65,14 @@ class Note:
         self.bg = (
             os.path.join(os.path.dirname(path), "note.bg.pdf") if worker else inkmod.background_path(path, self.ink)
         )
-        st = os.stat(self.bg)  # a rebuilt background gets a fresh cache, not old page images
+        st = os.stat(self.bg)  # a rebuilt background gets a fresh cache and a new URL
         key = hashlib.sha256(f"{os.path.abspath(self.bg)}|{st.st_mtime_ns}|{st.st_size}".encode()).hexdigest()
+        self.bg_version = key[:16]
         cache = worker.cache if worker else cache_root()
         self.cache = cache / "notes" / key
         self.cache.mkdir(parents=True, exist_ok=True)
         self.export_dir = self.cache / "exports" if worker else Path(path).resolve().parent
         self.images = inkmod.images_dir(path)
-        self.locks = {}
-        self.guard = threading.Lock()
 
     @cached_property
     def sizes(self):
@@ -103,21 +101,6 @@ class Note:
                 (output / "result.json").replace(path)
         with path.open() as f:
             return json.load(f)
-
-    def page_png(self, i, dpi):
-        out = self.cache / ("t%d-%d.png" % (i, dpi))  # transparent background
-        if not out.exists():
-            with self.guard:
-                lock = self.locks.setdefault(out, threading.Lock())
-            with lock:  # one render per image; different pages render in parallel
-                if not out.exists():
-                    out.parent.mkdir(parents=True, exist_ok=True)  # the cache purge may have removed it
-                    if self.worker:
-                        with self.worker.task("page", self.id, page=i, dpi=dpi) as output:
-                            (output / "page.png").replace(out)
-                    else:
-                        page_png(self.bg, out.with_suffix(""), i, dpi)
-        return out
 
     def save(self, ink):
         self.ink = ink

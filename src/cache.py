@@ -1,6 +1,6 @@
 """Page images and exports are cache: a timer in the web process deletes the ones nobody used lately.
 
-PENLIFT_CACHE_HOURS  how long an unused page image or export stays (default 72)
+PENLIFT_CACHE_HOURS  how long an unused export or text-line file stays (default 72)
 """
 
 import contextlib

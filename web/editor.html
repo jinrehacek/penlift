@@ -180,7 +180,7 @@ body.nodock #dock { display: none; }
 .page canvas.inkshot { display: none; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 #pages.pinching .page.shot canvas.inkshot { display: block; }  /* while pinching, a bitmap of the ink */
 #pages.pinching .page.shot .ink { visibility: hidden; }          /* stands in for the SVG paths */
-.page img { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
+.page canvas.bg { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; }
 .page svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
 body.fitw #pages { padding-left: var(--fit-l, 0) !important; padding-right: var(--fit-r, 0) !important; }
 .band { position: fixed; left: 0; right: 0; z-index: 8; display: none; background: var(--bg); pointer-events: none; }

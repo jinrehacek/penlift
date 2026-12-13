@@ -18,7 +18,10 @@ The library uses React, Radix menus and dialogs, and Tailwind. Keep the editor i
 
 ## Phase 2 · Reading and handwriting
 
-Keep Poppler on the server for now. Compare it with PDF.js using range requests in Firefox, Zen and Chromium. Measure time to first readable page, chapter jumps, CPU, peak memory and bytes transferred. Keep Penlift in charge of ink and exports whichever renderer wins.
+The editor renders pages with PDF.js from byte ranges of the note's PDF ([#25](https://github.com/jinrehacek/penlift/pull/25)). In the benchmark, Poppler page images cost the server about 0.75 s of CPU per page and a second per jump on a page nobody had opened, while PDF.js jumped in 0.2 to 0.3 s and fetched a third of the bytes. Poppler stays on the server for thumbnails, text lines and export. Penlift stays in charge of ink and exports.
+
+- [x] Compare Poppler page images with PDF.js range requests in Firefox and Chromium. The harness and demo live in `bench/render/`.
+- [ ] Try PDF.js on the Galaxy Tab and in Zen with the demo. Watch S Pen stalls while pages render.
 
 ### Samsung Notes write-back
 

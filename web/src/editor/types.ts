@@ -1,4 +1,5 @@
 // Shapes of the editor's data: the ink JSON from the server, its page records and settings.
+import type { RenderTask } from "pdfjs-dist";
 import type { UnsavedPref } from "../common";
 
 /** A point in page units: [x, y, pressure] on strokes, [x, y] on lasso loops and cleaned paths. */
@@ -50,6 +51,8 @@ export interface Meta {
   /** Page boxes in PDF points: [x0, y0, x1, y1]. */
   sizes: number[][];
   library?: boolean;
+  /** The background PDF's URL, with a version so a rebuilt file gets a new one. */
+  bg: string;
   [key: string]: unknown;
 }
 
@@ -71,10 +74,12 @@ export interface Page {
   /** Within the IntersectionObserver's margin of the view. */
   near: boolean;
   under: SVGSVGElement;
-  img: HTMLImageElement;
+  /** The background canvas (see pdf.ts). */
+  img: HTMLCanvasElement;
   gPaper: SVGGElement | null;
-  /** Resolution of the background image being fetched. */
+  /** Resolution of the background being drawn, and its render. */
   loading?: number;
+  task?: RenderTask | null;
   /** The ink bitmap shown while pinching, its context and scale. */
   shot?: HTMLCanvasElement | null;
   shotC?: CanvasRenderingContext2D | null;

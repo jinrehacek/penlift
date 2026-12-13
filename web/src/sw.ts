@@ -1,5 +1,5 @@
 // Minimal service worker: makes the app installable and keeps the app shell available offline.
-// Notes, page images and saves always go to the server (network first, never served stale).
+// Notes, their PDFs and saves always go to the server (network first, never served stale).
 // Logging out deletes every cache from the page (common.ts), so nothing outlives the session.
 export type {};
 

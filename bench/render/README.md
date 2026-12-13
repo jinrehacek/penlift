@@ -21,6 +21,8 @@ uv run --with playwright==1.64.0 --with psutil python bench/render/run.py OUT na
 - `pdfjs`: PDF.js on the imported `note.bg.pdf`.
 - `pdfjs-lin`: PDF.js on a linearized copy.
 
+The PNG modes need a checkout from before the editor switched to PDF.js (`git checkout bfed78f`), because that change removed the page image route. On later commits, pass `--arms pdfjs,pdfjs-lin`.
+
 Each run records when the first page is drawn and how long jumps to 25, 50, 75 and 97 % of the document take. It also records browser and server CPU seconds, the browser's peak PSS summed over its processes, and document bytes. Results go to `OUT/results.json` and `OUT/summary.md`.
 
 ## Try it by hand

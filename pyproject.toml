@@ -63,6 +63,9 @@ branch = true
 [tool.ty.environment]
 extra-paths = ["src", "tests"]
 
+[tool.ty.src]
+exclude = ["bench"]  # throwaway benchmark scripts with their own uv --with dependencies
+
 [tool.poe]
 # tasks run in the environment `uv run poe` already set up, without poe syncing it again
 executor = { type = "simple" }

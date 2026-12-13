@@ -225,7 +225,7 @@ def main():
     ap.add_argument("out", type=Path)
     ap.add_argument("docs", nargs="+", help="name=path.pdf")
     ap.add_argument("--browsers", default="chromium,firefox")
-    ap.add_argument("--arms", default="png-cold,png-warm,pdfjs,pdfjs-lin")
+    ap.add_argument("--arms", default="pdfjs,pdfjs-lin", help="png-cold and png-warm need a checkout before bg.pdf")
     ap.add_argument("--reps", type=int, default=3)
     ap.add_argument("--dpr", type=float, default=1)
     ap.add_argument("--networks", default="local,lan,remote", help=", ".join(rangeserve.NETWORKS))

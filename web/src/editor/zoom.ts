@@ -5,27 +5,18 @@ import { shotK, shotQueueAdd, shotStep } from "./inkshot";
 import { stopFling } from "./input";
 import { fitKey } from "./keys";
 import { OCC, placePop, SIDES } from "./panels";
+import { requestBackground } from "./pdf";
 import { pages, S, status } from "./state";
 import type { Anchor, FitMode, Page, Pinch, Textbox } from "./types";
 
 export let zoom = 900;
 const clampZoom = (z: number) => Math.max(300, Math.min(4000, z));
-// page backgrounds: the lowest server tier that is at least as sharp as the screen needs.
-// A sharper image is preloaded off-screen and swapped in, so nothing flickers; never downgraded.
+// page backgrounds: the lowest step that is at least as sharp as the screen needs, so a zoom redraws a page only
+// when it crosses a step. A sharper canvas is drawn off-screen and swapped in, so nothing flickers; never downgraded.
 const DPIS = [144, 216, 300, 432, 600, 864];
 export function sharpen(pg: Page) {
   const need = (zoom * (window.devicePixelRatio || 1)) / (pg.wpt / 72);
-  const dpi = DPIS.find((d) => d >= need) || DPIS[DPIS.length - 1];
-  if (dpi <= pg.dpi || pg.loading! >= dpi) return;
-  pg.loading = dpi;
-  const im = new Image();
-  im.onload = () => {
-    if (dpi > pg.dpi) {
-      pg.dpi = dpi;
-      pg.div.querySelector("img")!.src = im.src;
-    }
-  };
-  im.src = `bg/${pg.i}.png?dpi=${dpi}`;
+  requestBackground(pg, DPIS.find((d) => d >= need) || DPIS[DPIS.length - 1]);
 }
 // the page under (cx, cy) and the fractional position of that point on it
 export function anchorAt(cx: number, cy: number): Anchor {

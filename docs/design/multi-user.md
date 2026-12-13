@@ -28,9 +28,9 @@ Uploaded files also go straight into poppler (`pdftocairo`, `pdftotext`) and pik
 
 ### Sandboxed worker
 
-Everything that parses or renders an uploaded file runs in a separate Python container: page images, thumbnails, `pdftotext` for snapping, `.sdocx` decoding at upload, and export.
+Everything that parses or renders an uploaded file on the server runs in a separate Python container: thumbnails, `pdftotext` for snapping, `.sdocx` decoding at upload, and export. The editor draws pages itself with PDF.js, from byte ranges of the note's PDF.
 
-- It's an internal HTTP service, not a job queue, because the editor requests page images while the user scrolls.
+- It's an internal HTTP service, not a job queue, because the editor waits on some of its answers, such as snapping, while the user works.
 - In Compose it runs as a non-root user on an internal network shared with the web app.
 - Where Landlock is available, a task reads only its note folder and runtime files, and writes only to its own directory in the cache.
 - Every poppler and pikepdf call runs with time and memory limits.
@@ -41,7 +41,7 @@ Everything that parses or renders an uploaded file runs in a separate Python con
 ### Accounts and quotas
 
 - Signup is open, with email verification and per-IP rate limits. An admin switch closes signups, and self-hosted installs start with signups closed.
-- Uploaded originals and ink count toward a per-user quota. The default is 500 MB, and an admin can change it per user in the Django admin. Exports and page images are cache: they don't count, and a timer purges them.
+- Uploaded originals and ink count toward a per-user quota. The default is 500 MB, and an admin can change it per user in the Django admin. Exports and text lines are cache: they don't count, and a timer purges them.
 - Every note has an owner, and every route under `/n/<id>/` and `/api/notes/<id>/` checks it. Settings such as favorite pens become per user.
 
 ### Frontend
@@ -55,7 +55,7 @@ Everything that parses or renders an uploaded file runs in a separate Python con
 The app stays installable. Offline reading can wait until after launch. If studying away from a connection proves useful, start with a read-only copy on one device.
 
 - A user marks a note "keep offline" from the library card menu or the editor. The choice applies to one device.
-- The service worker then caches that note's ink, chapter list and page images at a single resolution, plus the editor's own files.
+- The service worker then caches that note's ink, chapter list and PDF, plus the editor's own files and PDF.js.
 - Offline, the library shows only the kept notes. Opening one shows a read-only editor.
 - When the device is online, the service worker refreshes kept notes whose ink or background has changed.
 - The page calls `navigator.storage.persist()` so the browser is less likely to evict the cache. It shows how much space the kept notes use.
@@ -170,7 +170,7 @@ Rough order. Each item should leave single-user mode working.
 5. **Quotas.**
    - [x] Count originals and ink per user, with a 500 MB default that admins can edit.
    - [x] Reject uploads over quota. Ink saves are never refused, since that would lose drawing.
-   - [x] Purge exports and page images on a timer.
+   - [x] Purge exports and page images on a timer. Page images are gone since the editor renders with PDF.js.
 6. **Share links.** Dropped from scope.
 7. **Frontend.**
    - [x] Add strict TS, Biome, an esbuild Docker build stage, and the `tsc --noEmit` and Biome jobs in CI.
@@ -179,7 +179,7 @@ Rough order. Each item should leave single-user mode working.
    - [x] Clear the service worker caches on logout.
 8. **Offline reading after launch.**
    - [ ] Add the "keep offline" toggle to the library card menu and the editor.
-   - [ ] Make the service worker cache a kept note's ink, chapters, page images and the editor's files.
+   - [ ] Make the service worker cache a kept note's ink, chapters, PDF and the editor's files.
    - [ ] Show only kept notes in the library when offline.
    - [ ] Refresh kept notes that changed since they were cached.
    - [ ] Request persistent storage and show how much space kept notes use.
