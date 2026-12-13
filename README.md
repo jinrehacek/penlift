@@ -191,6 +191,8 @@ The magnet button sets text snap. **Straight lines** snaps highlights that cover
 
 ## Scripting
 
+Agents and scripts can read a library over HTTP: list notes, fetch a page with its handwriting as PNG, read its printed text and search every note. With accounts on, they use a read-only token from the Account page. See [docs/agents.md](docs/agents.md).
+
 From the repository root, start Python with `PYTHONPATH=src uv run python` to import the ink helpers.
 
 ```python

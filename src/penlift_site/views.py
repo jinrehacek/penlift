@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import tempfile
+import time
 import urllib.parse
 import zipfile
 from pathlib import Path
@@ -25,7 +26,7 @@ from library import ID, MAX_UPLOAD, STORED, BadUpload, QuotaExceeded, safe_name
 from worker import MESSAGES, WorkerError
 
 from .middleware import accounts_on
-from .models import Quota
+from .models import AgentToken, Quota
 
 WEB_DIR = str(django_settings.WEB_DIR)
 log = logging.getLogger(__name__)
@@ -608,3 +609,137 @@ def export(request, note):
     out = note.export(req.get("chapter"), library(request).settings(request.user.pk).get("markerHidesPaper", True))
     url = "exports/" + urllib.parse.quote(os.path.basename(out))
     return json_response({"pdf": out, "name": os.path.basename(out), "url": url, "download": note.library})
+
+
+# ---------------- agents ----------------
+# Read-only routes for agents: list notes, read a page as a picture with its handwriting or as printed text, and
+# search the printed text across notes. With accounts on, an agent sends a token made on the Account page
+# (Authorization: Bearer pl_...); the token opens only these routes (middleware.AGENT). With accounts off, the
+# LAN password protects them like every other route. Pages are numbered from 1 here, as people count them.
+AGENT_DPI = 110
+SEARCH_BUDGET = 20  # seconds of reading notes' text per cross-note search
+SEARCH_COLD = 3  # notes whose text is read for the first time per search
+
+
+def _agent_note(record, folders):
+    path, f = [], folders.get(record.folder_id)
+    while f is not None and len(path) < 50:
+        path.insert(0, f["name"])
+        f = folders.get(f["parent"])
+    return {"id": record.pk, "name": record.name, "folder": " / ".join(path), "pages": record.info.get("pages")}
+
+
+@require_GET
+@library_only
+def agent_notes(request):
+    lib = library(request)
+    folders = {f["id"]: f for f in lib.folders(request.user.pk)}
+    return json_response([_agent_note(r, folders) for r in lib.owned_notes(request.user.pk).order_by("name")])
+
+
+@require_GET
+@library_only
+@with_note
+def agent_note(request, note):
+    record = library(request).owned_note(note.id, request.user.pk)
+    folders = {f["id"]: f for f in library(request).folders(request.user.pk)}
+    chapters = [{"title": c["title"], "path": c["path"], "page": c["page"] + 1, "end": c["end"]} for c in note.chapters]
+    return json_response({**_agent_note(record, folders), "pages": len(note.ink["pages"]), "chapters": chapters})
+
+
+def _page_number(note, n):
+    if not 1 <= n <= len(note.ink["pages"]):
+        raise ValueError("no such page")
+    return n - 1
+
+
+@require_GET
+@library_only
+@with_note
+def agent_page_png(request, note, n):
+    """Page n with its handwriting, highlights and images, as the PDF export draws them."""
+    try:
+        page = _page_number(note, int(n))
+        dpi = min(max(int(request.GET.get("dpi", AGENT_DPI)), 30), 300)
+    except ValueError:
+        return not_found(error="no such page")
+    marker = bool(library(request).settings(request.user.pk).get("markerHidesPaper", True))
+    return send(note.page_png(page, dpi, marker), "image/png")
+
+
+@require_GET
+@library_only
+@with_note
+def agent_page_text(request, note, n):
+    """Page n's printed text, one PDF line per line. Handwriting isn't text yet: read the picture for that."""
+    try:
+        page = _page_number(note, int(n))
+    except ValueError:
+        return not_found(error="no such page")
+    return send(findmod.page_text(note.words(), page), "text/plain; charset=utf-8")
+
+
+@require_GET
+@library_only
+def agent_search(request):
+    """The query in the printed text of every note: hits with note, page and snippet. A note's text is read the first
+    time it's searched, which takes seconds for a long book, so one search reads at most a few new notes and stops
+    after SEARCH_BUDGET seconds; `skipped` lists the notes it didn't reach, and searching again reaches them."""
+    query = request.GET.get("q", "")
+    if not query.strip() or len(query) > findmod.MAX_QUERY:
+        return json_response({"error": "bad query"}, 400)
+    lib = library(request)
+    records = list(lib.owned_notes(request.user.pk).order_by("name"))
+    hits, skipped, cold, start = [], [], 0, time.monotonic()
+    for record in records:
+        if len(hits) >= findmod.MAX_HITS or time.monotonic() - start > SEARCH_BUDGET:
+            skipped.append(record.pk)
+            continue
+        note = lib.get(record.pk, request.user.pk)
+        if note is None:
+            continue
+        if not (note.cache / "words.tsv").exists():
+            if cold >= SEARCH_COLD:
+                skipped.append(record.pk)
+                continue
+            cold += 1
+        try:
+            found, _ = findmod.search(note.words(), query)
+        except WorkerError:
+            skipped.append(record.pk)
+            continue
+        for h in found[: findmod.MAX_HITS - len(hits)]:
+            hits.append(
+                {
+                    "note": record.pk,
+                    "name": record.name,
+                    "page": h["page"] + 1,
+                    **{k: h[k] for k in ("before", "match", "after")},
+                }
+            )
+    return json_response({"hits": hits, "searched": len(records) - len(skipped), "skipped": skipped})
+
+
+# ---------------- agent tokens (the Account page) ----------------
+@library_only
+def account_tokens(request):
+    if request.method == "POST":
+        return create_token(request)
+    if request.method != "GET":
+        return json_response({"error": "method not allowed"}, 405)
+    tokens = AgentToken.objects.filter(user=request.user).order_by("-created")
+    return json_response([t.info() for t in tokens])
+
+
+@post_api
+def create_token(request):
+    if AgentToken.objects.filter(user=request.user).count() >= 20:
+        return json_response({"error": "20 tokens at most: revoke one first"}, 400)
+    token, key = AgentToken.make(request.user, str(body_json(request).get("name", "")))
+    return json_response({**token.info(), "token": key})
+
+
+@post_api
+def revoke_token(request, tid):
+    deleted, _ = AgentToken.objects.filter(user=request.user, pk=int(tid)).delete()
+    return json_response({"ok": True}) if deleted else not_found(error="no such token")

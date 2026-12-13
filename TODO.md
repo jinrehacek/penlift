@@ -46,7 +46,7 @@ On 2026-12-12 the VIOLET experiment changed 17 green strokes to purple in a 57-s
 
 ## Agents, transcription and math
 
-- [ ] Let an agent list notes, read a page with its handwriting and images, and search across notes without manual screenshots. Respect account ownership.
+- [x] Let an agent list notes, read a page with its handwriting and images, and search across notes without manual screenshots. Respect account ownership. Read-only tokens and the routes in docs/agents.md.
 - [ ] Transcribe handwriting and images to searchable text. Keep a link to the original page and region so readers can check and correct the transcription.
 - [ ] Turn selected handwritten math into a typeset equation on the page. Preview and correct the LaTeX, insert a movable image and keep the original ink recoverable.
 - [ ] Offer inline calculation separately. Writing `2 + 5 =` should suggest `7` beside it. Let the writer accept, correct or dismiss it.

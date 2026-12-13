@@ -177,6 +177,24 @@ def perform(op, note, output, args, poppler, archive_limits):
 
     import render
 
+    if op == "page":  # one page with its ink, as a picture an agent can read
+        if args["page"] >= len(ink_pages(note / "note.ink.json")):
+            sys.exit(2)
+        render.main(
+            str(note / "note.ink.json"), output / "page.pdf", [args["page"]], None, args["marker"], background=bg
+        )
+        png = [
+            poppler["pdftocairo"],
+            "-png",
+            "-singlefile",
+            "-r",
+            str(args["dpi"]),
+            output / "page.pdf",
+            output / "page",
+        ]
+        subprocess.run(png, check=True)
+        (output / "page.pdf").unlink()
+        return {"page": args["page"]}
     chapter = args.get("chapter")
     if chapter is None:
         ch, pages, parts = None, None, []

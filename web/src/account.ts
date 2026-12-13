@@ -368,6 +368,71 @@ async function privacy(): Promise<void> {
   wireLinks();
 }
 
+interface AgentToken {
+  id: number;
+  name: string;
+  created: string;
+  last_used: string | null;
+}
+
+const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
+
+/** The account page's tokens: list, create (the key shows once) and revoke. */
+async function wireTokens(): Promise<void> {
+  const list = $("#tokens");
+  const msg = $("#tokenmsg");
+  const render = async () => {
+    const r = await fetch("/api/account/tokens");
+    if (!r.ok) return;
+    list.replaceChildren();
+    for (const t of (await r.json()) as AgentToken[]) {
+      const row = document.createElement("div");
+      row.className = "row";
+      const label = document.createElement("span");
+      label.innerHTML = "<b></b> <span class='small'></span>";
+      $("b", label).textContent = t.name;
+      $(".small", label).textContent =
+        `made ${day(t.created)} · ${t.last_used ? `used ${day(t.last_used)}` : "never used"}`;
+      const revoke = document.createElement("button");
+      revoke.className = "link";
+      revoke.type = "button";
+      revoke.textContent = "Revoke";
+      revoke.onclick = async () => {
+        if (!confirm(`Revoke “${t.name}”? Agents using it lose access at once.`)) return;
+        const done = await fetch(`/api/account/tokens/${t.id}/revoke`, {
+          method: "POST",
+          headers: { "X-CSRFToken": csrf() },
+        });
+        msg.textContent = done.ok ? "" : "Couldn't revoke it. Try again.";
+        await render();
+      };
+      row.append(label, revoke);
+      list.append(row);
+    }
+  };
+  const form = $<HTMLFormElement>("#newtoken");
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    msg.textContent = "";
+    const r = await fetch("/api/account/tokens", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
+      body: JSON.stringify({ name: String(new FormData(form).get("name") ?? "") }),
+    }).catch(() => null);
+    const body = r ? ((await r.json().catch(() => ({}))) as { token?: string; error?: string }) : {};
+    if (!r?.ok || !body.token) {
+      msg.textContent = body.error ?? "Couldn't create a token. Try again.";
+      return;
+    }
+    form.reset();
+    const shown = $("#newkey");
+    shown.hidden = false;
+    $("code", shown).textContent = body.token;
+    await render();
+  };
+  await render();
+}
+
 async function account(): Promise<void> {
   document.title = "Account · Penlift";
   const info = await whoAmI();
@@ -401,6 +466,17 @@ async function account(): Promise<void> {
       <button class="primary">${hasPassword ? "Change password" : "Set password"}</button>
       <p id="msg" class="msg"></p>
     </form>
+    <hr>
+    <h2>Agent access</h2>
+    <p class="small">A token lets an AI agent or a script read your notes: list them, see a page with its handwriting, read its printed text and search across notes. It can't change or delete anything. Paste it only into tools you trust.</p>
+    <div id="tokens"></div>
+    <form id="newtoken" class="tokenform">
+      <input name="name" type="text" maxlength="80" placeholder="Name, e.g. Claude on my laptop" aria-label="Token name">
+      <button class="secondary">Create token</button>
+    </form>
+    <div id="newkey" hidden><p class="small">Copy it now. It won't be shown again.</p><code></code></div>
+    <p id="tokenmsg" class="msg error"></p>
+    <hr>
     <div class="actions"><a href="/admin/" id="admin" hidden>Admin</a>
       <span style="flex:1"></span><button class="secondary" id="logout" type="button">Log out</button></div>
     <details id="leave"><summary>Delete account</summary>
@@ -415,6 +491,7 @@ async function account(): Promise<void> {
       <p id="leavemsg" class="msg error"></p>
     </form></details>`);
   wireLinks();
+  void wireTokens();
   $("#email", view).textContent = info.user.email;
   $("#used", view).textContent = `${formatBytes(used)} used`;
   $("#quota", view).textContent = `of ${formatBytes(quota)}`;
