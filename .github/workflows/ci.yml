@@ -118,7 +118,10 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run build
-      - run: uv run --no-sync pytest --cov --cov-report=term-missing
+      - name: Tests, with move-db into a scratch Postgres database
+        env:
+          PENLIFT_TEST_POSTGRES: postgres://postgres:test@127.0.0.1:5432/postgres
+        run: uv run --no-sync pytest --cov --cov-report=term-missing
       - name: Server tests on Postgres
         env:
           PENLIFT_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/penlift

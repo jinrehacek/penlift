@@ -87,6 +87,19 @@ notes.example.com {
 | `PENLIFT_DATA_DIR` | Notes folder on the host, `./data` by default |
 | `PENLIFT_PORT` | Host port on 127.0.0.1, 8765 by default |
 
+#### Moving a library from `penlift serve`
+
+A library from `penlift serve` keeps its notes and a SQLite database in one folder (`~/.local/share/penlift` by default). To move it into the compose setup, copy the folder to `PENLIFT_DATA_DIR`, start Postgres, and copy the database into it before the first start:
+
+```sh
+cp -a ~/.local/share/penlift/. ./data/
+docker compose up -d db
+docker compose run --rm web ./penlift move-db /data/penlift.sqlite3
+docker compose up -d
+```
+
+`move-db` copies users, notes and who owns them, folders, settings, quotas and the server settings, then checks the counts. It refuses a database that already has users or notes. Logins don't move, so everyone logs in again. If the old library had no accounts, its notes belong to the first admin you create.
+
 #### Without accounts
 
 `penlift serve`, or a single container, runs one user with no login:

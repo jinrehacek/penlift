@@ -9,6 +9,7 @@
   penlift admin  EMAIL                              create an admin account (PENLIFT_ACCOUNTS=on)
   penlift extract note.sdocx                        write note.ink.json + note.bg.pdf only
   penlift lift-images [--data DIR]                  make images movable in notes imported before
+  penlift move-db penlift.sqlite3                   copy a SQLite database into PENLIFT_DATABASE_URL
 
 The first run on note.sdocx writes note.ink.json next to it; later runs reuse that file, so
 edits made in the editor (or by script) carry into every export.
@@ -81,6 +82,8 @@ def main():
     d.add_argument("--no-open", action="store_true")
     x = sub.add_parser("extract")
     x.add_argument("src")
+    mv = sub.add_parser("move-db", help="copy users, notes, folders and settings from SQLite into Postgres")
+    mv.add_argument("sqlite_file", help="the old database, e.g. ~/.local/share/penlift/penlift.sqlite3")
     li = sub.add_parser("lift-images", help="make images movable in library notes imported before that existed")
     li.add_argument("--data", help="library folder (default ~/.local/share/penlift, or $PENLIFT_DATA)")
     a = ap.parse_args()
@@ -178,6 +181,20 @@ def main():
         import serve
 
         serve.admin_main(a.email, a.password_file)
+    elif a.cmd == "move-db":
+        if not os.environ.get("PENLIFT_DATABASE_URL"):
+            sys.exit("set PENLIFT_DATABASE_URL to the database to copy into")
+        if not os.path.isfile(a.sqlite_file):
+            sys.exit(f"{a.sqlite_file}: no such file")
+        import movedb
+
+        try:
+            copied = movedb.move(a.sqlite_file)
+        except movedb.NotEmpty as exc:
+            sys.exit(f"{exc}: move into a fresh database")
+        for label, n in sorted(copied.items()):
+            print(f"{n:6}  {label}")
+        print("Done. Everyone logs in again; the note files stay in the data folder.")
     elif a.cmd == "worker":
         from worker import data_root, serve
 
