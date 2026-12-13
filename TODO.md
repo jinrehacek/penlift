@@ -38,7 +38,8 @@ On 2026-12-12 the VIOLET experiment changed 17 green strokes to purple in a 57-s
 - [ ] Reproduce the severe S Pen stalls in Brave on the Galaxy Tab. Test Wacom separately. Compare fast circles and small letters against Excalidraw and Krita. Measure stalls separately from jagged curves.
 - [ ] Replay identical samples through live preview, finished ink and PDF export. Keep the shape stable on pen lift and allow subtle pressure variation. Preserve imported Samsung pen styles.
 - [ ] Fix editor touch gestures, portrait toolbar wrapping and phone layouts. Keep occasional actions out of the main toolbar.
-- [ ] Test search, text selection, copy, fit modes and resuming a document on 300 to 500 page textbooks and a roughly 1,000 page, 300 MB book. Measure first readable page, jumps, CPU and memory. Check upload and storage limits.
+- [x] Find text with Ctrl+F, ignoring case and accents, and reopen a note where reading stopped. On a 1,555-page, 301 MB textbook the first search reads the text in about 40 s on the server; later searches take 10 ms.
+- [ ] Test text selection, copy and fit modes on 300 to 500 page textbooks and a roughly 1,000 page, 300 MB book. Measure first readable page, jumps, CPU and memory. Check upload and storage limits.
 - [ ] Open PDFs directly. Default to keeping study material in the library and allow temporary viewing.
 
 ## Agents, transcription and math

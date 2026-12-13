@@ -19,7 +19,6 @@ from array import array
 from dataclasses import dataclass
 
 WORD = re.compile(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)</word>')
-LINE = re.compile(r"<line ")
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 MAX_HITS = 500
 MAX_QUERY = 200
@@ -30,19 +29,30 @@ def extract(pdf, out, *, executable="pdftotext", scratch=None):
     """Write the words file for pdf to out; returns the page count."""
     scratch = scratch or str(out) + ".html"
     subprocess.run([executable, "-q", "-bbox-layout", str(pdf), str(scratch)], check=True)
-    with open(scratch, encoding="utf-8") as f:
-        text = f.read()
+    # pdftotext puts each page, line and word tag on a line of its own; read it a line at a time, since a
+    # textbook's file runs to hundreds of megabytes
+    page, line, pending = -1, -1, ""
+    with open(scratch, encoding="utf-8", errors="replace") as src, open(out, "w", encoding="utf-8") as f:
+        for row in src:
+            if pending:  # a word whose text held a line break
+                row = pending + row
+                pending = ""
+            s = row.lstrip()
+            if s.startswith("<page "):
+                page, line = page + 1, -1
+            elif s.startswith("<line "):
+                line += 1
+            elif s.startswith("<word "):
+                m = WORD.match(s)
+                if not m:
+                    pending = row if "</word>" not in row and len(row) < 10_000 else ""
+                    continue
+                word = " ".join(CONTROL.sub(" ", html.unescape(m[5])).split())
+                if word:
+                    x0, y0, x1, y1 = (round(float(v), 1) for v in m.groups()[:4])
+                    f.write(f"{page}\t{max(line, 0)}\t{x0}\t{y0}\t{x1}\t{y1}\t{word}\n")
     os.remove(scratch)
-    pages = text.split("<page ")[1:]
-    with open(out, "w", encoding="utf-8") as f:
-        for p, chunk in enumerate(pages):
-            for li, lc in enumerate(LINE.split(chunk)[1:]):
-                for m in WORD.finditer(lc):
-                    word = " ".join(CONTROL.sub(" ", html.unescape(m[5])).split())
-                    if word:
-                        x0, y0, x1, y1 = (round(float(v), 1) for v in m.groups()[:4])
-                        f.write(f"{p}\t{li}\t{x0}\t{y0}\t{x1}\t{y1}\t{word}\n")
-    return len(pages)
+    return page + 1
 
 
 def fold(s):

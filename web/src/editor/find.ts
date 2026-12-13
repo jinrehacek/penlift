@@ -1,11 +1,12 @@
 // Find in the note's PDF text: Ctrl+F opens a bar with the hits as a list; the hits are marked on the pages.
 // The server searches (see src/find.py): the browser never holds the whole text of a 1,500-page book.
 import { $ } from "../common";
-import { el, pages, S } from "./state";
+import { dirty, el, pages, S, status } from "./state";
 
 type Hit = { page: number; rects: number[][]; before: string; match: string; after: string };
 
 const DEBOUNCE_MS = 250;
+const SLOW_MS = 1500;
 let hits: Hit[] = [];
 let cur = -1;
 let asked = ""; // the query the hits belong to
@@ -46,6 +47,8 @@ async function run(q: string) {
     return;
   }
   $("#findcount").textContent = "…";
+  // the first search of a note reads all its text, which takes a while for a long book
+  const slow = window.setTimeout(() => mine === seq && status("reading the text for search…", true), SLOW_MS);
   let r: { hits: Hit[]; more: boolean } = { hits: [], more: false };
   try {
     const res = await fetch(`find?q=${encodeURIComponent(q)}`);
@@ -55,6 +58,9 @@ async function run(q: string) {
   } catch {
     if (mine === seq) $("#findcount").textContent = "offline";
     return;
+  } finally {
+    clearTimeout(slow);
+    if ($("#status").textContent === "reading the text for search…") status(dirty ? "unsaved changes" : "");
   }
   if (mine !== seq) return;
   show(r.hits, r.more);
