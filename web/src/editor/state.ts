@@ -11,9 +11,17 @@ import { scheduleAutosave } from "./unsaved";
 export const NS = "http://www.w3.org/2000/svg";
 export const PEN_GAIN = 0.45,
   PRESSURE_MIX = 0.5,
+  CONCEPTS_RANGE = 0.12,
   HL_CORNER = 0.18,
   HL_EXTEND = 0.25;
 export const FOUNTAIN_OUTLINE_STEP = 0.5;
+/** Width factor of a pen stroke drawn here, at pressure p. "Write like Samsung Notes" is the fit to Samsung's PDF
+ * export. "Write like Concepts" is concepts-viewer's rule: at most 12% either side of the Samsung rule's width at
+ * half pressure, so a typical stroke keeps its weight. Concepts strokes store the factors in `wf`. */
+export function penFactor(p: number, concepts: boolean) {
+  if (!concepts) return PEN_GAIN * (1 - PRESSURE_MIX + PRESSURE_MIX * p);
+  return PEN_GAIN * (1 - PRESSURE_MIX / 2) * (1 + CONCEPTS_RANGE * (2 * Math.min(p, 1) - 1));
+}
 export const HL_TURN_EXTEND = 0.4;
 export const DEFAULT_COLORS = [
   "#001176",

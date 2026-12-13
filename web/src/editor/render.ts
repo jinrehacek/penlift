@@ -10,9 +10,8 @@ import {
   HL_CORNER,
   HL_EXTEND,
   HL_TURN_EXTEND,
-  PEN_GAIN,
-  PRESSURE_MIX,
   pages,
+  penFactor,
   refreshButtons,
   S,
   setDirty,
@@ -336,41 +335,110 @@ export function renderSelection(dx = 0, dy = 0) {
 }
 
 // ---------- live ink: a low-latency canvas while the pen is down ----------
+// The canvas has one pixel per CSS pixel. At the tablet's native resolution (about 2× in each direction) Brave
+// on the Galaxy Tab drew frames 22 ms apart at the median, 33 ms at p95; at 1× it kept up at 11 ms (measured in
+// concepts-viewer, which draws ink the same way). The finished stroke replaces it at full resolution on pen-up.
+// A short line from the drawn curve to the pen, a little ahead of it, hides the rest of the lag.
+// ?ink=classic in the URL restores the old preview, at device resolution with no line ahead, to compare.
+const CLASSIC = new URLSearchParams(location.search).get("ink") === "classic";
 export const RAW = "onpointerrawupdate" in window;
-// cv and ctx are set by liveInit(), which init() runs before any pointer input
-export const live = { cv: null, ctx: null, dpr: 1 } as unknown as {
+// cv, ctx and tip are set by liveInit(), which init() runs before any pointer input
+export const live = { cv: null, ctx: null, tip: null, scale: 1 } as unknown as {
   cv: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
-  dpr: number;
+  tip: SVGLineElement;
+  scale: number; // canvas pixels per CSS pixel
 };
 export function liveInit() {
   live.cv = $<HTMLCanvasElement>("#live");
   live.ctx = live.cv.getContext("2d", { desynchronized: true })!;
+  live.tip = $<SVGLineElement>("#livetip line");
   const size = () => {
-    live.dpr = devicePixelRatio || 1;
-    live.cv.width = innerWidth * live.dpr;
-    live.cv.height = innerHeight * live.dpr;
+    live.scale = CLASSIC ? devicePixelRatio || 1 : 1;
+    live.cv.width = Math.round(innerWidth * live.scale);
+    live.cv.height = Math.round(innerHeight * live.scale);
   };
   size();
   addEventListener("resize", size);
 }
-export function liveStart(pg: Page, s: Stroke): LiveStroke {
+let current: LiveStroke | null = null; // the stroke being drawn, so a late timer leaves the next one alone
+export function liveStart(pg: Page, s: Stroke, e: PointerEvent): LiveStroke {
   const m = pg.svg.getScreenCTM()!; // page units -> client px
   const hl = s.tool === "highlighter";
   live.cv.style.opacity = String(hl ? s.alpha : 1);
   live.cv.classList.toggle("hl", hl); // blend only while a highlight is being drawn
   liveClear();
-  return { m, inv: m.inverse(), k: m.a * live.dpr, drawn: 0, hl };
+  const ahead = !hl && !CLASSIC;
+  current = {
+    m,
+    inv: m.inverse(),
+    k: m.a * live.scale,
+    drawn: 0,
+    hl,
+    ahead,
+    predict: ahead && e.pointerType === "pen" ? tipPredictor() : null,
+    at: { x: e.clientX, y: e.clientY },
+    settle: 0,
+  };
+  return current;
 }
 export function liveClear() {
   live.ctx.clearRect(0, 0, live.cv.width, live.cv.height);
+  live.tip.removeAttribute("stroke");
+}
+/** Where the line ahead should end for this pen report: the report itself, or with a pen, a little past it. */
+export function liveSample(L: LiveStroke, e: PointerEvent) {
+  if (!L.ahead) return;
+  const actual = { x: e.clientX, y: e.clientY };
+  L.at = L.predict ? L.predict(actual, e.timeStamp) : actual;
+  // when the pen stops, so does the line: back to the last real position once no report came for a while
+  clearTimeout(L.settle);
+  if (L.predict)
+    L.settle = window.setTimeout(() => {
+      L.at = actual;
+      if (current === L && live.tip.hasAttribute("stroke")) {
+        live.tip.setAttribute("x2", String(actual.x));
+        live.tip.setAttribute("y2", String(actual.y));
+      }
+    }, SETTLE_MS);
+}
+const SETTLE_MS = 28;
+const LEAD_MS = 8; // predict this far ahead in time...
+const LEAD_PX = 10; // ...but never further than this
+const STEADY_MS = 16; // only from reports at least this close together
+/** Extrapolates the pen along its current direction while it moves fast and straight. */
+export function tipPredictor() {
+  let prev: { x: number; y: number; t: number } | null = null,
+    last: { x: number; y: number; t: number } | null = null;
+  return (p: { x: number; y: number }, t: number) => {
+    const out = { x: p.x, y: p.y };
+    if (last && t <= last.t) return out; // no usable timing: no prediction
+    if (prev && last && t - last.t <= STEADY_MS && last.t - prev.t <= STEADY_MS) {
+      const dx = p.x - last.x,
+        dy = p.y - last.y,
+        ax = last.x - prev.x,
+        ay = last.y - prev.y;
+      const d = Math.hypot(dx, dy),
+        a = Math.hypot(ax, ay);
+      // not on bends, reversals, near-stops or jittery short moves
+      if (d >= 0.5 && a >= 0.5 && dx * ax + dy * ay > 0.9 * d * a) {
+        const speed = Math.min(d / (t - last.t), a / (last.t - prev.t));
+        const lead = Math.min(LEAD_PX, speed * LEAD_MS);
+        out.x += (lead * dx) / d;
+        out.y += (lead * dy) / d;
+      }
+    }
+    prev = last;
+    last = { x: p.x, y: p.y, t };
+    return out;
+  };
 }
 export function liveAdd(d: DrawDrag) {
   const c = live.ctx,
     L = d.live,
     P = d.s.pts,
     m = L.m,
-    r = live.dpr;
+    r = live.scale;
   const X = (p: Pt) => (m.a * p[0] + m.c * p[1] + m.e) * r,
     Y = (p: Pt) => (m.b * p[0] + m.d * p[1] + m.f) * r;
   c.strokeStyle = d.s.color;
@@ -392,12 +460,14 @@ export function liveAdd(d: DrawDrag) {
     c.restore();
     return;
   }
+  const concepts = !!d.s.wf, // a Concepts stroke: input.ts fills wf at pen-up
+    width = (p: Pt) => Math.max(0.5, d.s.width * penFactor(p[2], concepts) * L.k);
   // pen: draw only the new segments, each a quadratic through the previous point's midpoints
   for (let i = Math.max(1, L.drawn); i < P.length; i++) {
     const a = P[Math.max(i - 2, 0)],
       b = P[i - 1],
       n = P[i];
-    c.lineWidth = Math.max(0.5, d.s.width * PEN_GAIN * (1 - PRESSURE_MIX + PRESSURE_MIX * n[2]) * L.k);
+    c.lineWidth = width(n);
     c.beginPath();
     c.moveTo((X(a) + X(b)) / 2, (Y(a) + Y(b)) / 2);
     c.quadraticCurveTo(X(b), Y(b), (X(b) + X(n)) / 2, (Y(b) + Y(n)) / 2);
@@ -405,11 +475,22 @@ export function liveAdd(d: DrawDrag) {
   }
   if (P.length === 1) {
     c.beginPath();
-    c.arc(X(P[0]), Y(P[0]), (d.s.width * PEN_GAIN * L.k) / 2, 0, 7);
+    c.arc(X(P[0]), Y(P[0]), width(P[0]) / 2, 0, 7);
     c.fillStyle = d.s.color;
     c.fill();
   }
   L.drawn = P.length;
+  if (!L.ahead || P.length < 2) return;
+  // the curve stops halfway between the last two reports; a line, redrawn every report, bridges the rest
+  const b = P[P.length - 2],
+    n = P[P.length - 1],
+    t = live.tip;
+  t.setAttribute("x1", String((X(b) + X(n)) / 2 / r));
+  t.setAttribute("y1", String((Y(b) + Y(n)) / 2 / r));
+  t.setAttribute("x2", String(L.at.x));
+  t.setAttribute("y2", String(L.at.y));
+  t.setAttribute("stroke-width", String(width(n) / r));
+  t.setAttribute("stroke", d.s.color);
 }
 export async function snapNew(pi: number, s: Stroke) {
   const r = await post("snapstroke", JSON.stringify({ page: pi, stroke: s, mode: snapMode() }));

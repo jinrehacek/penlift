@@ -2,13 +2,14 @@
 // biome-ignore-all lint/style/noNonNullAssertion: values the inline script also took as present: set by init(), or checked by the caller
 // biome-ignore-all lint/style/useTemplate: code moved as is from editor.html
 import { $ } from "../common";
-import { moveSelection, restorePage, sel, select, snapshot, soleImage, undoStack } from "./edits";
+import { moveSelection, recordAdd, restorePage, sel, select, snapshot, soleImage, undoStack } from "./edits";
 import { areaShare, CORNERS, hitItem, hitTest, imagesOf, lassoIds, ptsAttr, resizedBox } from "./geometry";
 import {
   appendStroke,
   live,
   liveAdd,
   liveClear,
+  liveSample,
   liveStart,
   placeImage,
   RAW,
@@ -16,8 +17,8 @@ import {
   renderSelection,
   snapNew,
 } from "./render";
-import { el, pages, S, snapMode, status, width } from "./state";
-import { color, tool } from "./tools";
+import { el, pages, penFactor, S, snapMode, status, width } from "./state";
+import { color, tool, writeLike } from "./tools";
 import type { Drag, EraseDrag, Gesture, Page, TouchPoint, XY } from "./types";
 import { pinch, pinchEnd, pinchPreview, pinchStop, zoomLabel } from "./zoom";
 
@@ -72,9 +73,9 @@ function cancelDrag() {
     liveClear();
     live.cv.classList.remove("hl");
   } else if (d.kind === "erase") {
-    const u = undoStack.pop();
-    if (d.n) {
-      restorePage(d.pi, u!.data);
+    const u = undoStack.pop(); // the snapshot the erase took as it started
+    if (d.n && u && "data" in u) {
+      restorePage(d.pi, u.data);
       renderPage(d.pi);
     }
   } else if (d.kind === "move") renderSelection();
@@ -182,8 +183,10 @@ export function onDown(pi: number, e: PointerEvent) {
       alpha: tool === "highlighter" ? 0.57 : 1,
       width: width[tool],
       pts: [[x, y, p]],
+      // Write like Concepts: the stroke keeps its width per point, filled in at pen-up
+      ...(tool === "pen" && writeLike() === "concepts" ? { wf: [] as number[] } : {}),
     };
-    drag = { kind: "draw", pi, s, live: liveStart(pg, s) };
+    drag = { kind: "draw", pi, s, live: liveStart(pg, s, e) };
     liveAdd(drag);
   }
   if (drag)
@@ -245,6 +248,7 @@ export function onMove(pi: number, e: PointerEvent) {
       const s = drag.s;
       if (tool === "highlighter" && e.shiftKey) s.pts = [s.pts[0], [cx, cy, p]];
       else s.pts.push([cx, cy, p]);
+      liveSample(drag.live, ev);
     }
     liveAdd(drag);
   }
@@ -293,7 +297,9 @@ export function onUp(pi: number, e: PointerEvent) {
   } else if (d.kind === "erase") {
     if (!d.n) undoStack.pop();
   } else if (d.kind === "draw") {
-    snapshot(pi);
+    if (d.s.wf) d.s.wf = d.s.pts.map((q) => Math.round(1000 * penFactor(q[2], true)) / 1000);
+    if (d.s.tool === "highlighter") snapshot(pi);
+    else recordAdd(pi, d.s);
     S.INK.pages[pi].strokes.push(d.s);
     appendStroke(pi, d.s); // just this stroke, not the whole page
     requestAnimationFrame(() => {

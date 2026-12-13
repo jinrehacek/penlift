@@ -483,6 +483,7 @@ async function settings(): Promise<void> {
   const current = (await r.json()) as {
     unsaved?: string;
     markerHidesPaper?: boolean;
+    writeLike?: string;
     keys?: string;
     clearSides?: boolean;
     clearEnds?: boolean;
@@ -497,6 +498,12 @@ async function settings(): Promise<void> {
       <p class="small indent">Penlift asks when you go back to the library. Closing the tab or reloading shows the browser's own question, because browsers allow no other.</p>
       <label class="check"><input type="radio" name="unsaved" value="discard"> Neither save nor ask</label>
       <p class="small indent">Changes you don't save with the Save button or Ctrl+S are lost.</p>
+      <h2>Pen</h2>
+      <label class="check"><input type="radio" name="writeLike" value="samsung"> Write like Samsung Notes</label>
+      <p class="small indent">Pressure changes the width a lot: a light touch draws half as wide as a firm one.</p>
+      <label class="check"><input type="radio" name="writeLike" value="concepts"> Write like Concepts</label>
+      <p class="small indent">Pressure changes the width by at most 12% either way, so lines look even.</p>
+      <p class="small indent">Applies to new strokes. Strokes already written, and strokes from Samsung Notes, keep their look.</p>
       <h2>Highlighter</h2>
       <label class="check"><input type="checkbox" name="markerHidesPaper"> Highlights cover the paper's dots and lines</label>
       <p class="small indent">Also in exported PDFs. Off: Samsung's look, the paper shows through.</p>
@@ -520,6 +527,10 @@ async function settings(): Promise<void> {
   if (radio) radio.checked = true;
   for (const name of ["markerHidesPaper", "clearSides", "clearEnds"] as const)
     $<HTMLInputElement>(`input[name=${name}]`, form).checked = current[name] !== false;
+  $<HTMLInputElement>(
+    `input[name=writeLike][value="${current.writeLike === "concepts" ? "concepts" : "samsung"}"]`,
+    form,
+  ).checked = true;
   $<HTMLInputElement>(`input[name=keys][value="${current.keys === "home" ? "home" : "standard"}"]`, form).checked =
     true;
   form.onsubmit = (e) => e.preventDefault();

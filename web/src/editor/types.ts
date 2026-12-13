@@ -16,7 +16,8 @@ export interface Stroke {
   alpha: number;
   width: number;
   pts: Pt[];
-  /** Samsung fountain-pen width factor per point (same length as `pts` when present). */
+  /** Width factor per point (same length as `pts` when present): Samsung's fountain pen, or a stroke written
+   * here like Concepts. */
   wf?: number[];
 }
 
@@ -101,11 +102,13 @@ export interface Selection {
   ids: Set<string>;
 }
 
-/** An undo step: one page's strokes and images as JSON, or every page's (`pi` -1) for snap and unsnap. */
-export interface UndoEntry {
-  pi: number;
-  data: string;
-}
+/** An undo step: one page's strokes and images as JSON, or every page's (`pi` -1) for snap and unsnap.
+ * A pen stroke just drawn is cheaper to record: `add` (undo takes it off the page again), and its inverse
+ * `readd` (redo puts it back at index `at`). */
+export type UndoEntry =
+  | { pi: number; data: string }
+  | { pi: number; add: Stroke }
+  | { pi: number; readd: Stroke; at: number };
 
 /** Transform of the live canvas for the stroke being drawn. */
 export interface LiveStroke {
@@ -114,6 +117,13 @@ export interface LiveStroke {
   k: number;
   drawn: number;
   hl: boolean;
+  /** draws the line from the curve to the pen (pens only, not in ?ink=classic) */
+  ahead: boolean;
+  /** with a pen: extrapolates the reports a few ms ahead */
+  predict: ((p: { x: number; y: number }, t: number) => { x: number; y: number }) | null;
+  /** where the line ahead ends, in client px */
+  at: { x: number; y: number };
+  settle: number;
 }
 
 interface DragBase {
@@ -244,6 +254,7 @@ export interface Settings {
   favorites?: Fav[];
   layout?: Layout;
   markerHidesPaper?: boolean;
+  writeLike?: "samsung" | "concepts"; // how pressure sets the width of new pen strokes (default samsung)
   unsaved?: UnsavedPref;
   keys?: "standard" | "home";
   clearSides?: boolean; // the page keeps clear of side panels and the chapters list (default on)
