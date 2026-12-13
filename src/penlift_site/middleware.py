@@ -19,7 +19,7 @@ PUBLIC = re.compile(
 )
 # These paths exist only while accounts are on.
 ACCOUNTS_ONLY = re.compile(
-    r"^/(?:(?:login|signup|verify|reset|account|api/account/(?:archive|remember))$|_allauth/|accounts/|admin/)"
+    r"^/(?:(?:login|signup|verify|reset|account|api/account/(?:archive|remember|delete))$|_allauth/|accounts/|admin/)"
 )
 
 

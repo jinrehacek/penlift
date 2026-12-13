@@ -357,13 +357,13 @@ async function privacy(): Promise<void> {
       info.accounts
         ? `<h2>Account</h2><p>Penlift stores your email address and a password hash. The server’s email provider delivers verification and reset codes.</p>
     <p>If you continue with Google, Google tells Penlift your email address and your Google account ID, and Penlift stores both. It asks Google for nothing else and never sees your Google password.</p>
-    ${info.user ? '<a class="secondary" href="/api/account/archive" download>Download my data</a><p class="small">The ZIP includes your email, linked Google account, preferences, folder list, originals and ink. Keep it private.</p>' : ""}`
+    ${info.user ? '<a class="secondary" href="/api/account/archive" download>Download my data</a><p class="small">The ZIP includes your email, linked Google account, preferences, folder list, originals and ink. Keep it private.</p><p>Deleting your account on the <a href="/account" data-go>Account</a> page removes your notes, files, folders, settings and sign-in details at once. Copies may remain in backups.</p>' : ""}`
         : ""
     }
     <h2>This device</h2>
     <p>Penlift uses cookies for request verification and sign-in. Your browser stores the app interface and how you like the library shown: list or gallery, and the sort order.</p>
     <h2>Server records</h2>
-    <p>Server logs may include IP addresses. Ask the server operator about hosting, log and backup retention${info.accounts ? ", or account deletion" : ""}.</p>`);
+    <p>Server logs may include IP addresses. Ask the server operator about hosting, log and backup retention.</p>`);
   wireLinks();
 }
 
@@ -401,7 +401,18 @@ async function account(): Promise<void> {
       <p id="msg" class="msg"></p>
     </form>
     <div class="actions"><a href="/admin/" id="admin" hidden>Admin</a>
-      <span style="flex:1"></span><button class="secondary" id="logout" type="button">Log out</button></div>`);
+      <span style="flex:1"></span><button class="secondary" id="logout" type="button">Log out</button></div>
+    <details id="leave"><summary>Delete account</summary>
+    <p class="small">This deletes your notes, uploads, folders and settings from this server at once, and can't be undone. <a href="/api/account/archive" download>Download your data</a> first to keep a copy. Copies may stay in the server's backups for a while.</p>
+    <form id="delete">
+      ${
+        hasPassword
+          ? '<label for="confirm">Your password</label><input id="confirm" name="confirm" type="password" autocomplete="current-password" required>'
+          : '<label for="confirm">Type your email address</label><input id="confirm" name="confirm" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required>'
+      }
+      <button class="primary danger">Delete my account</button>
+      <p id="leavemsg" class="msg error"></p>
+    </form></details>`);
   wireLinks();
   $("#email", view).textContent = info.user.email;
   $("#used", view).textContent = `${formatBytes(used)} used`;
@@ -410,6 +421,7 @@ async function account(): Promise<void> {
   $(".bar", view).classList.toggle("full", used >= quota);
   $("#admin", view).hidden = !info.user.admin;
   $("#logout", view).onclick = () => void logout();
+  wireDelete(hasPassword);
   onSubmit(async (data) => {
     const r = await api(
       "POST",
@@ -427,6 +439,38 @@ async function account(): Promise<void> {
       message("Password set. You can log in with your email and this password too.", "ok");
     } else errors(r);
   });
+}
+
+/** The account page's last section. The server checks the password (or the typed email for Google-only
+ * accounts), deletes everything and logs out; this page then clears its caches like a logout does. */
+function wireDelete(hasPassword: boolean): void {
+  const form = $<HTMLFormElement>("#delete");
+  const button = $<HTMLButtonElement>("button", form);
+  const msg = $("#leavemsg", form);
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    msg.textContent = "";
+    if (!confirm("Delete your account and all your notes? This can't be undone.")) return;
+    const value = String(new FormData(form).get("confirm") ?? "");
+    button.disabled = true;
+    try {
+      const r = await fetch("/api/account/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
+        body: JSON.stringify(hasPassword ? { password: value } : { email: value }),
+      });
+      if (r.ok) {
+        await clearCaches();
+        location.href = "/login";
+        return;
+      }
+      const body = (await r.json().catch(() => ({}))) as { error?: string };
+      msg.textContent = body.error ?? "Something went wrong. Try again.";
+    } catch {
+      msg.textContent = "No connection to the server. Try again.";
+    }
+    button.disabled = false;
+  };
 }
 
 async function settings(): Promise<void> {

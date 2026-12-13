@@ -28,6 +28,7 @@ urlpatterns = [
     path("api/account", views.account),
     path("api/account/archive", views.account_archive),
     path("api/account/remember", views.remember),
+    path("api/account/delete", views.delete_account),
     path("api/notes", views.notes),
     path("api/settings", views.settings),
     path("api/upload", views.upload),
