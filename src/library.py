@@ -36,7 +36,9 @@ from notes.models import Folder, UserSettings
 from notes.models import Note as NoteRecord
 from worker import Worker, cache_root, images, read_result
 
-MAX_UPLOAD = 300 * 1024 * 1024
+# Textbooks with colour figures pass 400 MB. Stays under the worker's 1 GiB file limit (WORKER_FILE_BYTES), which
+# the imported copy of the PDF must fit in too.
+MAX_UPLOAD = 900 * 1024 * 1024
 
 
 class BadUpload(ValueError):
@@ -421,6 +423,7 @@ class Library:
         os.replace(path + ".tmp", path)
 
     def upload(self, filename, data, owner_id, quota=None, folder=None):
+        """data: the file's bytes, or a stream to copy from (the request: hundreds of MB stay out of memory)."""
         if self.worker is None:
             raise RuntimeError("single-note mode has no library folder")
         ext = os.path.splitext(filename)[1].lower()
@@ -432,7 +435,10 @@ class Library:
         try:
             src = os.path.join(d, "source" + ext)
             with open(src, "wb") as f:
-                f.write(data)
+                if isinstance(data, bytes):
+                    f.write(data)
+                else:
+                    shutil.copyfileobj(data, f, 1024 * 1024)
             with self.worker.task("import", nid, ext=ext) as output:
                 info = read_result(output)
                 for artifact in ("note.ink.json", "note.bg.pdf", "thumb.png"):
