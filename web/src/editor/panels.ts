@@ -97,6 +97,8 @@ export function layoutPanels() {
   placeZone($("#peek-dock"), LAYOUT.dock);
   $("#status").style.bottom = 14 + occ.bottom + "px";
   $("#status").style.right = 14 + occ.right + "px";
+  $("#find").style.top = 10 + occ.top + "px"; // clear of a top toolbar
+  $("#find").style.right = 10 + occ.right + "px";
   if (zoomMode && pages.length) zoomTo(zoomMode); // fit modes follow the free space
 }
 // ---------- focus mode: toolbar and dock hide, and come back while the pointer is at their edge ----------

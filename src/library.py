@@ -26,6 +26,7 @@ from pathlib import Path
 import pikepdf
 from django.db import DataError, transaction
 
+import find
 import ink as inkmod
 import outline
 import render
@@ -101,6 +102,22 @@ class Note:
                 (output / "result.json").replace(path)
         with path.open() as f:
             return json.load(f)
+
+    def words(self):
+        """The words file for search (see find.py), made on first use."""
+        path = self.cache / "words.tsv"
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if self.worker:
+                with self.worker.task("words", self.id) as output:
+                    (output / "words.tsv").replace(path)
+            else:  # write aside and rename, so a search running alongside never reads half a file
+                part = path.with_name(f"words.{os.getpid()}.{threading.get_ident()}.part")
+                find.extract(self.bg, part)
+                part.replace(path)
+        with contextlib.suppress(OSError):
+            os.utime(path)  # in use: the cache purge keeps it
+        return path
 
     def save(self, ink):
         self.ink = ink
