@@ -22,6 +22,10 @@ export function penFactor(p: number, concepts: boolean) {
   if (!concepts) return PEN_GAIN * (1 - PRESSURE_MIX + PRESSURE_MIX * p);
   return PEN_GAIN * (1 - PRESSURE_MIX / 2) * (1 + CONCEPTS_RANGE * (2 * Math.min(p, 1) - 1));
 }
+/** "Write like Concepts" also smooths like concepts-viewer (streamline 0.3): each saved point goes this far from the
+ * previous one toward the pen, which takes out jitter and trails the pen by about a third of a report's step. The
+ * stroke still ends where the pen lifted. `?smooth=0` in the editor URL turns it off, to compare. */
+export const STREAMLINE = new URLSearchParams(location.search).get("smooth") === "0" ? 1 : 0.15 + (1 - 0.3) * 0.85;
 export const HL_TURN_EXTEND = 0.4;
 export const DEFAULT_COLORS = [
   "#001176",

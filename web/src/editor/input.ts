@@ -17,7 +17,7 @@ import {
   renderSelection,
   snapNew,
 } from "./render";
-import { el, pages, penFactor, S, snapMode, status, width } from "./state";
+import { el, pages, penFactor, S, STREAMLINE, snapMode, status, width } from "./state";
 import { color, tool, writeLike } from "./tools";
 import type { Drag, EraseDrag, Gesture, Page, TouchPoint, XY } from "./types";
 import { pinch, pinchEnd, pinchPreview, pinchStop, zoomLabel } from "./zoom";
@@ -247,7 +247,12 @@ export function onMove(pi: number, e: PointerEvent) {
       const p = ev.pointerType === "mouse" ? 0.5 : ev.pressure || 0.5;
       const s = drag.s;
       if (tool === "highlighter" && e.shiftKey) s.pts = [s.pts[0], [cx, cy, p]];
-      else s.pts.push([cx, cy, p]);
+      else if (s.wf) {
+        // write like Concepts: smoothed points, the raw one kept for the stroke's end
+        const [lx, ly] = s.pts[s.pts.length - 1];
+        drag.raw = [cx, cy];
+        s.pts.push([lx + (cx - lx) * STREAMLINE, ly + (cy - ly) * STREAMLINE, p]);
+      } else s.pts.push([cx, cy, p]);
       liveSample(drag.live, ev);
     }
     liveAdd(drag);
@@ -297,7 +302,11 @@ export function onUp(pi: number, e: PointerEvent) {
   } else if (d.kind === "erase") {
     if (!d.n) undoStack.pop();
   } else if (d.kind === "draw") {
-    if (d.s.wf) d.s.wf = d.s.pts.map((q) => Math.round(1000 * penFactor(q[2], true)) / 1000);
+    if (d.s.wf) {
+      const end = d.s.pts[d.s.pts.length - 1];
+      if (d.raw) [end[0], end[1]] = d.raw; // end where the pen lifted, as concepts-viewer does
+      d.s.wf = d.s.pts.map((q) => Math.round(1000 * penFactor(q[2], true)) / 1000);
+    }
     if (d.s.tool === "highlighter") snapshot(pi);
     else recordAdd(pi, d.s);
     S.INK.pages[pi].strokes.push(d.s);

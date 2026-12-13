@@ -180,6 +180,8 @@ export interface DrawDrag extends DragBase {
   kind: "draw";
   s: Stroke;
   live: LiveStroke;
+  /** the last pen position before smoothing, where a Concepts stroke ends */
+  raw?: Pt;
 }
 /** The pointer interaction in progress. */
 export type Drag = EraseDrag | MoveDrag | ResizeDrag | BoxDrag | LassoDrag | DrawDrag;
