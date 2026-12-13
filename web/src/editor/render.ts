@@ -4,6 +4,7 @@
 import { $, post } from "../common";
 import { sel, soleImage } from "./edits";
 import { bbox, CORNERS, cleanPts, curveD, imagesOf, renderWidth } from "./geometry";
+import { markDirty } from "./inkload";
 import {
   el,
   FOUNTAIN_OUTLINE_STEP,
@@ -208,6 +209,12 @@ export function placeImage(pg: Page, im: PlacedImage) {
       node.setAttribute(k, String(v));
 }
 export function renderPage(pi: number) {
+  renderInk(pi);
+  renderSelection();
+}
+
+// A nearby page arriving must not clear a lasso or move in progress.
+export function renderInk(pi: number) {
   const pg = pages[pi],
     strokes = S.INK.pages[pi].strokes;
   pg.gHl.replaceChildren();
@@ -232,7 +239,6 @@ export function renderPage(pi: number) {
     drawHighlighter(groups.get(k)!, s);
   }
   for (const s of strokes) if (s.tool !== "highlighter") drawPen(pg.gPen, s);
-  renderSelection();
 }
 export function renderSelection(dx = 0, dy = 0) {
   for (const pg of pages) pg.gUi.replaceChildren();
@@ -503,6 +509,7 @@ export async function snapNew(pi: number, s: Stroke) {
   list.splice(k, 1, ...parts);
   for (const e of pages[pi].div.querySelectorAll(`[data-id="${s.id}"]`)) e.remove();
   for (const p of parts) appendStroke(pi, p);
+  markDirty(pi);
   setDirty(true); // the drawn stroke may be saved already; the snapped one isn't
 }
 // biome-ignore lint/suspicious/noConfusingVoidType: returns drawPen's path for pens and nothing for highlighters, as before

@@ -4,6 +4,7 @@
 import { $, post } from "../common";
 import { save } from "./edits";
 import { bbox } from "./geometry";
+import { isLoaded, SUMMARY } from "./inkload";
 import { layoutPanels, OCC } from "./panels";
 import { dirty, pages, S, status } from "./state";
 import type { Chapter } from "./types";
@@ -52,7 +53,8 @@ export function tocCounts() {
   // a stroke belongs to the chapter whose heading is the last one above the stroke's top edge
   const pos: number[] = [];
   S.INK.pages.forEach((p, i) => {
-    for (const s of p.strokes) pos.push(i + bbox(s)[1] / pages[i].h);
+    if (isLoaded(i)) for (const s of p.strokes) pos.push(i + bbox(s)[1] / pages[i].h);
+    else for (const y of SUMMARY.tops[i] || []) pos.push(i + y / pages[i].h);
   });
   CH.forEach((c, k) => {
     const start = c.page + (c.y || 0);

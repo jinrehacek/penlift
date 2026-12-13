@@ -1,6 +1,7 @@
 // biome-ignore-all lint/style/useTemplate: code moved as is from editor.html
-import { $, csrf, post } from "../common";
+import { $, post } from "../common";
 import { imagesOf } from "./geometry";
+import { loadAll, markDirty, saved, saveRequest } from "./inkload";
 import { rememberSaved } from "./keep";
 import { placePop } from "./panels";
 import { renderPage, renderSelection } from "./render";
@@ -29,6 +30,7 @@ export function recordAdd(pi: number, s: Stroke) {
   record({ pi, add: s });
 }
 function record(e: UndoEntry) {
+  markDirty(e.pi);
   undoStack.push(e);
   if (undoStack.length > 200) undoStack.shift();
   redoStack = [];
@@ -37,6 +39,7 @@ function record(e: UndoEntry) {
 export function swap(from: UndoEntry[], to: UndoEntry[]) {
   const e = from.pop();
   if (!e) return;
+  markDirty(e.pi);
   if (e.pi < 0 && "data" in e) {
     // whole-document step (snap / unsnap)
     to.push({ pi: -1, data: JSON.stringify(S.INK.pages.map((p) => p.strokes)) });
@@ -111,6 +114,8 @@ export function select(pi: number, ids: string[], add?: boolean) {
 // One save at a time: two requests in flight could land in either order, and the older body would win.
 let queue: Promise<boolean> = Promise.resolve(true);
 export let saving = false;
+// A page read may reach the server after our save, before the new version reaches us.
+export const pendingSave = () => queue;
 export let lastSaveFailed = false; // the server didn't take the latest save: nothing is known to reach it
 export function save(): Promise<boolean> {
   queue = queue.then(saveNow);
@@ -119,17 +124,19 @@ export function save(): Promise<boolean> {
 
 // The server takes a save only over the version our ink came from (meta.version), so a copy that fell behind,
 // one kept on this device for offline reading or a second device, never silently overwrites newer ink.
+let reloadAfterSave = false;
 let conflict: string | null = null; // the server's version, when it refused ours
-const CONFLICT = "changed elsewhere: not saved · Save overwrites it, reload drops your changes";
+const CONFLICT = "changed elsewhere: not saved · Save replaces edited pages, reload drops your changes";
 /** The Save button and Ctrl+S: after a conflict, asks whether to overwrite the server's newer ink. */
 export async function saveExplicit() {
   if (conflict !== null) {
     if (
       !confirm(
-        "This note changed elsewhere since you opened it, on another device or while you were offline. Save your version over it? The changes made elsewhere will be lost.",
+        "This note changed elsewhere. Replace the pages you edited and reload the note? Changes made elsewhere on those pages will be lost.",
       )
     )
       return;
+    reloadAfterSave = true;
     S.META.version = conflict;
     conflict = null;
   }
@@ -148,10 +155,8 @@ async function saveNow() {
   const at = edits;
   saving = true;
   try {
-    const body = JSON.stringify(S.INK);
-    const headers: Record<string, string> = { "X-CSRFToken": csrf() };
-    if (S.META.version) headers["If-Match"] = S.META.version;
-    const r = await fetch("ink", { method: "POST", body, headers });
+    const request = saveRequest();
+    const r = await fetch("ink/pages", request);
     if (r.status === 409) {
       conflict = ((await r.json()) as { version: string }).version;
       lastSaveFailed = true;
@@ -160,7 +165,7 @@ async function saveNow() {
     }
     if (!r.ok) throw new Error(String(r.status));
     S.META.version = ((await r.json()) as { version?: string }).version;
-    rememberSaved(body);
+    await rememberSaved(request.body, request.headers["If-Match"]).catch(() => {});
   } catch {
     lastSaveFailed = true;
     status(navigator.onLine ? "save failed" : "offline · not saved yet", !navigator.onLine);
@@ -169,7 +174,11 @@ async function saveNow() {
     saving = false;
   }
   lastSaveFailed = false;
-  if (at === edits) setDirty(false); // else a newer edit is still unsaved
+  if (at === edits) {
+    saved();
+    setDirty(false);
+    if (reloadAfterSave) location.reload();
+  } // else a newer edit is still unsaved
   return true;
 }
 export const openSnapMenu = (e: MouseEvent) => {
@@ -197,6 +206,12 @@ export const openSnapMenu = (e: MouseEvent) => {
 async function setSnap(mode: SnapMode) {
   if (mode === snapMode()) return;
   status("snapping…", true);
+  try {
+    await loadAll();
+  } catch {
+    status("snap failed: couldn't load the whole note");
+    return;
+  }
   const before = JSON.stringify(S.INK.pages.map((p) => p.strokes));
   let ink = S.INK;
   if (snapMode()) {
@@ -223,6 +238,7 @@ async function setSnap(mode: SnapMode) {
   const j = { ink, msg };
   undoStack.push({ pi: -1, data: before });
   redoStack = [];
+  markDirty(-1);
   S.INK = j.ink;
   sel.ids.clear();
   S.INK.pages.forEach((_, i) => {

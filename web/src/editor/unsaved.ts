@@ -1,15 +1,15 @@
 // What happens to changes the user hasn't saved, by their setting (see UnsavedPref): autosave a moment after
 // each edit, ask in our own dialog when they leave through the editor's links, or neither.
 // Closing the tab, reloading or going back can only ever get the browser's own question; browsers allow no other.
-import { $, csrf } from "../common";
+import { $ } from "../common";
 import { lastSaveFailed, save, saving } from "./edits";
+import { saveRequest } from "./inkload";
 import { drag, penLast } from "./input";
-import { dirty, S } from "./state";
+import { dirty } from "./state";
 import { settingsLoaded, unsavedPref } from "./tools";
 
 const AUTOSAVE_MS = 1500;
 const RETRY_MS = 10000;
-// A save serializes the whole note: 170 to 200 ms for a 21 MB note in desktop Chromium, longer on a tablet.
 // While the pen hovers or writes, a pause is usually a breath between words, so the save waits for the pen
 // to rest, up to PEN_WAIT_MAX_MS.
 const PEN_REST_MS = 3000;
@@ -105,14 +105,12 @@ addEventListener("beforeunload", (e) => {
   const pref = unsavedPref();
   if (leaving || pref === "discard" || !(dirty || saving)) return;
   if (pref === "autosave" && dirty && !saving && !lastSaveFailed && navigator.onLine) {
-    // A small note fits in a request that outlives the page. Nothing can confirm that it lands, so this is
+    // A small edit fits in a request that outlives the page. Nothing can confirm that it lands, so this is
     // only for a server that took the last save; after a failed save the browser asks. A big note can't be
     // sent now, so only the browser's question can keep it, for the second before the autosave would run.
-    const body = JSON.stringify(S.INK);
-    if (body.length < KEEPALIVE_MAX) {
-      const headers: Record<string, string> = { "X-CSRFToken": csrf() };
-      if (S.META.version) headers["If-Match"] = S.META.version; // a refused save here loses only this last edit
-      void fetch("ink", { method: "POST", body, keepalive: true, headers });
+    const request = saveRequest();
+    if (new Blob([request.body]).size < KEEPALIVE_MAX) {
+      void fetch("ink/pages", { ...request, keepalive: true });
       return;
     }
   }
