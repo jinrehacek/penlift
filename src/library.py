@@ -31,6 +31,7 @@ import ink as inkmod
 import outline
 import render
 import snap as snapmod
+import viewcopy
 from notes.models import Folder, UserSettings
 from notes.models import Note as NoteRecord
 from worker import Worker, cache_root, images, read_result
@@ -54,6 +55,19 @@ COMPOSE_INK_BYTES = 64 * 1024**2  # ink in one composed note: it is built in the
 COMPOSED = "note.bg.pdf"  # the `source` of a note made from other notes: it has no upload of its own
 
 STORED = ("note.ink.json", "note.ink.json.orig")  # plus the uploaded source.*: what counts against a quota
+
+
+_VIEWS: set[str] = set()  # viewing copies being made
+_VIEWS_LOCK = threading.Lock()
+
+
+def _building(path):
+    """True for the one caller that should start making this copy."""
+    with _VIEWS_LOCK:
+        if str(path) in _VIEWS:
+            return False
+        _VIEWS.add(str(path))
+        return True
 
 
 class Note:
@@ -102,6 +116,41 @@ class Note:
                 (output / "result.json").replace(path)
         with path.open() as f:
             return json.load(f)
+
+    def view(self, dpi=viewcopy.DPI):
+        """The lighter copy of a scanned background the editor shows (see viewcopy.py), at one of viewcopy.DPIS, or
+        None while it is being made, or when it isn't worth making. The first call starts it in the background: the
+        editor opens with the original meanwhile, and the next visit gets the copy."""
+        path, none = self.cache / f"view-{dpi}.pdf", self.cache / f"view-{dpi}.none"
+        if path.exists():
+            with contextlib.suppress(OSError):
+                os.utime(path)  # in use: the cache purge keeps it
+            return path
+        if not none.exists() and _building(path):
+            threading.Thread(target=self._make_view, args=(path, none, dpi), daemon=True).start()
+        return None
+
+    def _make_view(self, path, none, dpi):
+        try:
+            if self.worker:
+                with self.worker.task("view", self.id, dpi=dpi) as output:
+                    kept = read_result(output)["kept"]
+                    if kept:
+                        (output / "view.pdf").replace(path)
+            else:
+                part = path.with_name(f"view.{os.getpid()}.part")
+                kept = viewcopy.make(self.bg, part, dpi=dpi)["kept"]
+                if kept:
+                    part.replace(path)
+        except Exception:  # a failed copy only means the editor keeps the original
+            kept = False
+        try:
+            if not kept:
+                none.touch()
+        except OSError:
+            pass  # the cache went away meanwhile
+        finally:
+            _VIEWS.discard(str(path))
 
     def words(self):
         """The words file for search (see find.py), made on first use."""

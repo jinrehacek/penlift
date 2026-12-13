@@ -20,6 +20,7 @@ from django.views.decorators.http import require_GET, require_POST
 import find as findmod
 import ink as inkmod
 import snap as snapmod
+import viewcopy
 from library import ID, MAX_UPLOAD, STORED, BadUpload, QuotaExceeded, safe_name
 from worker import MESSAGES, WorkerError
 
@@ -431,7 +432,14 @@ def ink(request, nid):
 @require_GET
 @with_note
 def get_ink(request, note):
-    meta = {"name": note.name, "sizes": note.sizes, "library": note.library, "bg": f"bg.pdf?v={note.bg_version}"}
+    # a scan's lighter viewing copy once it exists, at the resolution Settings picks (0: always the original). The
+    # URL differs per file, so ranges of two files never mix; the version names the file for offline copies too.
+    dpi = library(request).settings(request.user.pk).get("scanDpi", viewcopy.DPI)
+    if dpi in viewcopy.DPIS and note.view(dpi):
+        bg = f"view.pdf?dpi={dpi}&v={note.bg_version}-{dpi}"
+    else:
+        bg = f"bg.pdf?v={note.bg_version}"
+    meta = {"name": note.name, "sizes": note.sizes, "library": note.library, "bg": bg}
     return json_response({"meta": meta, "ink": note.ink})
 
 
@@ -492,7 +500,20 @@ def _slice(f, left):
 def background(request, note):
     """The note's background PDF, which the editor renders with PDF.js. It reads the file in pieces: a request may
     ask for one byte range and gets 206 with that slice. The URL carries a version, so ranges never mix two files."""
-    f = open(note.bg, "rb")  # noqa: SIM115
+    return _ranged(request, note.bg)
+
+
+@require_GET
+@with_note
+def view_pdf(request, note):
+    """The lighter viewing copy of a scanned background, in ranges like background()."""
+    dpi = request.GET.get("dpi", str(viewcopy.DPI))
+    path = note.view(int(dpi)) if dpi in {str(d) for d in viewcopy.DPIS} else None
+    return _ranged(request, path) if path else not_found()
+
+
+def _ranged(request, path):
+    f = open(path, "rb")  # noqa: SIM115
     size = os.fstat(f.fileno()).st_size
     m = RANGE.fullmatch(request.headers.get("Range", ""))
     if not m or not (m[1] or m[2]):

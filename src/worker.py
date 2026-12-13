@@ -28,6 +28,7 @@ OUTPUTS = {
     "compose": ("result.json", "note.bg.pdf", "thumb.png"),
     "sizes": ("result.json",),
     "lines": ("result.json",),
+    "view": ("result.json", "view.pdf"),
     "words": ("result.json", "words.tsv"),
     "chapters": ("result.json",),
     "export": ("result.json", "export.pdf"),
@@ -88,6 +89,10 @@ def _arguments(op, args):
         if (chapter is not None and type(chapter) is not int) or type(args.get("marker")) is not bool:
             raise WorkerError(400)
         return {"chapter": chapter, "marker": args["marker"]}
+    if op == "view":
+        if args.get("dpi") not in (150, 200) or type(args["dpi"]) is not int:  # viewcopy.DPIS
+            raise WorkerError(400)
+        return {"dpi": args["dpi"]}
     return {}
 
 

@@ -144,6 +144,13 @@ def perform(op, note, output, args, poppler, archive_limits):
         import snap
 
         return snap.text_lines(bg, executable=poppler["pdftotext"], output=output / "text.html")
+    if op == "view":
+        import viewcopy
+
+        result = viewcopy.make(bg, output / "view.pdf", dpi=args["dpi"])
+        if not result["kept"]:
+            (output / "view.pdf").touch()  # every output must exist; an empty one means no copy
+        return result
     if op == "words":
         import find
 
