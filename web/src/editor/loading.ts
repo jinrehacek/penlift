@@ -13,12 +13,30 @@ export function loadingName(name: string) {
   if (s) $(".ld-name", s).textContent = name;
 }
 
+const painted = new Set<Page>();
+const inView = (pg: Page) => {
+  const r = pg.div.getBoundingClientRect();
+  return r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
+};
+
 /** A page finished drawing (or failed to). The screen goes once a page in view has. */
 export function pagePainted(pg: Page) {
+  if (!screen()) return;
+  painted.add(pg);
+  recheck();
+}
+
+// The view can still scroll under the screen, onto a page that drew earlier while out of view: check those again.
+addEventListener("scroll", recheck, { passive: true });
+addEventListener("resize", recheck);
+
+function recheck() {
   const s = screen();
-  if (!s || s.classList.contains("failed")) return;
-  const r = pg.div.getBoundingClientRect();
-  if (r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth) return;
+  if (!s || s.classList.contains("failed") || s.classList.contains("done")) return;
+  if (![...painted].some(inView)) return;
+  removeEventListener("scroll", recheck);
+  removeEventListener("resize", recheck);
+  painted.clear();
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) s.remove();
   else {
     s.classList.add("done"); // fades out over the page; removed so the loop stops animating
