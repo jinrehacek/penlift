@@ -10,9 +10,8 @@ import {
   HL_CORNER,
   HL_EXTEND,
   HL_TURN_EXTEND,
-  PEN_GAIN,
-  PRESSURE_MIX,
   pages,
+  penFactor,
   refreshButtons,
   S,
   setDirty,
@@ -461,7 +460,8 @@ export function liveAdd(d: DrawDrag) {
     c.restore();
     return;
   }
-  const width = (p: Pt) => Math.max(0.5, d.s.width * PEN_GAIN * (1 - PRESSURE_MIX + PRESSURE_MIX * p[2]) * L.k);
+  const concepts = !!d.s.wf, // a Concepts stroke: input.ts fills wf at pen-up
+    width = (p: Pt) => Math.max(0.5, d.s.width * penFactor(p[2], concepts) * L.k);
   // pen: draw only the new segments, each a quadratic through the previous point's midpoints
   for (let i = Math.max(1, L.drawn); i < P.length; i++) {
     const a = P[Math.max(i - 2, 0)],
@@ -475,7 +475,7 @@ export function liveAdd(d: DrawDrag) {
   }
   if (P.length === 1) {
     c.beginPath();
-    c.arc(X(P[0]), Y(P[0]), (d.s.width * PEN_GAIN * L.k) / 2, 0, 7);
+    c.arc(X(P[0]), Y(P[0]), width(P[0]) / 2, 0, 7);
     c.fillStyle = d.s.color;
     c.fill();
   }

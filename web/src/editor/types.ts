@@ -16,7 +16,8 @@ export interface Stroke {
   alpha: number;
   width: number;
   pts: Pt[];
-  /** Samsung fountain-pen width factor per point (same length as `pts` when present). */
+  /** Width factor per point (same length as `pts` when present): Samsung's fountain pen, or a stroke written
+   * here like Concepts. */
   wf?: number[];
 }
 
@@ -253,6 +254,7 @@ export interface Settings {
   favorites?: Fav[];
   layout?: Layout;
   markerHidesPaper?: boolean;
+  writeLike?: "samsung" | "concepts"; // how pressure sets the width of new pen strokes (default samsung)
   unsaved?: UnsavedPref;
   keys?: "standard" | "home";
   clearSides?: boolean; // the page keeps clear of side panels and the chapters list (default on)

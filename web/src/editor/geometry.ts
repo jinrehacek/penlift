@@ -1,6 +1,6 @@
 // biome-ignore-all lint/complexity/useOptionalChain: code moved as is from editor.html
 // biome-ignore-all lint/style/useTemplate: code moved as is from editor.html
-import { PEN_GAIN, PRESSURE_MIX, S } from "./state";
+import { penFactor, S } from "./state";
 import type { PlacedImage, Pt, Stroke } from "./types";
 
 // ---------- geometry ----------
@@ -23,7 +23,7 @@ export function renderWidth(s: Stroke) {
   let p = 0;
   for (const q of s.pts) p += q[2];
   p /= s.pts.length;
-  return s.width * PEN_GAIN * (1 - PRESSURE_MIX + PRESSURE_MIX * p);
+  return s.width * penFactor(p, false);
 }
 function segDist(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
   const dx = bx - ax,
