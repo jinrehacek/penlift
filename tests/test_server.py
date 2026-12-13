@@ -334,9 +334,26 @@ def test_editor_page_and_ink(lib, note):
 
     ink = body["ink"]
     ink["pages"][0]["strokes"].append({"tool": "pen", "color": "#001176", "width": 6.8, "pts": [[1, 2, 0.5]]})
-    assert lib.json("POST", f"/n/{note}/ink", ink) == (200, {"saved": True})
+    assert lib.json("POST", f"/n/{note}/ink", ink)[1]["saved"] is True
     assert lib.json("GET", f"/n/{note}/ink")[1]["ink"] == ink
     assert lib.json("GET", "/api/notes")[1][0]["id"] == note
+
+
+def test_saving_over_a_newer_version_is_refused(lib, note):
+    _, body = lib.json("GET", f"/n/{note}/ink")
+    old, ink = body["meta"]["version"], body["ink"]
+    ink["pages"][0]["strokes"].append({"tool": "pen", "color": "#000", "width": 5, "pts": [[1, 2, 0.5]]})
+    status, saved = lib.json("POST", f"/n/{note}/ink", ink, {"If-Match": old})
+    assert status == 200 and saved["version"] != old
+    assert lib.json("GET", f"/n/{note}/ink")[1]["meta"]["version"] == saved["version"]
+    # a second copy of the note, still at the old version (kept offline, or another device), can't overwrite it
+    stale = {**ink, "pages": [{**ink["pages"][0], "strokes": []}, ink["pages"][1]]}
+    status, refused = lib.json("POST", f"/n/{note}/ink", stale, {"If-Match": old})
+    assert (status, refused) == (409, {"error": "the note changed elsewhere", "version": saved["version"]})
+    assert lib.json("GET", f"/n/{note}/ink")[1]["ink"] == ink
+    # saving over it on purpose names the version it replaces; a save without If-Match (older pages) still works
+    assert lib.json("POST", f"/n/{note}/ink", stale, {"If-Match": saved["version"]})[0] == 200
+    assert lib.json("POST", f"/n/{note}/ink", ink)[0] == 200
 
 
 def test_text_box_and_chapters(lib, note):
@@ -798,19 +815,19 @@ def test_placed_images_move_and_resize_in_the_export(lib, note, tmp_path):
     # the page is 595 pt wide and 1440 ink units: this box is 41-165 x 41-103 pt
     image = {"id": "a", "file": name, "bbox": [100, 100, 400, 250]}
     ink["pages"][0]["images"] = [image, {"id": "b", "file": "../../meta.json", "bbox": [0, 0, 50, 50]}]
-    assert lib.json("POST", f"/n/{note}/ink", ink) == (200, {"saved": True})
+    assert lib.json("POST", f"/n/{note}/ink", ink)[1]["saved"] is True
     body = lib.json("POST", f"/n/{note}/export", {})[1]
     pdf = lib.get(f"/n/{note}/{body['url']}").data
     assert pixel(pdf, 103, 72, tmp_path) == (255, 0, 0)
 
     image["bbox"] = [800, 1000, 1100, 1150]  # 330-454 x 413-475 pt
-    assert lib.json("POST", f"/n/{note}/ink", ink) == (200, {"saved": True})
+    assert lib.json("POST", f"/n/{note}/ink", ink)[1]["saved"] is True
     pdf = lib.get(f"/n/{note}/{lib.json('POST', f'/n/{note}/export', {})[1]['url']}").data
     assert pixel(pdf, 103, 72, tmp_path) != (255, 0, 0)
     assert pixel(pdf, 392, 444, tmp_path) == (255, 0, 0)
 
     image["bbox"] = [800, 1000, 1400, 1300]  # resized: 330-578 x 413-537 pt
-    assert lib.json("POST", f"/n/{note}/ink", ink) == (200, {"saved": True})
+    assert lib.json("POST", f"/n/{note}/ink", ink)[1]["saved"] is True
     pdf = lib.get(f"/n/{note}/{lib.json('POST', f'/n/{note}/export', {})[1]['url']}").data
     assert pixel(pdf, 550, 520, tmp_path) == (255, 0, 0)
 
@@ -867,7 +884,7 @@ def test_join_notes_keeps_ink_images_and_bookmarks(lib, note, tmp_path):
         {"id": "i1", "file": name, "bbox": [100, 100, 400, 250]},
         {"id": "i2", "file": "../../meta.json", "bbox": [0, 0, 50, 50]},
     ]
-    assert lib.json("POST", f"/n/{note}/ink", ink) == (200, {"saved": True})
+    assert lib.json("POST", f"/n/{note}/ink", ink)[1]["saved"] is True
     folder = lib.json("POST", "/api/folders", {"name": "Joined"})[1]["id"]
 
     # the whole first note, then page 2 of the other, then the first note's page 2 again
@@ -985,7 +1002,7 @@ def test_joining_notes_with_different_snap_settings_restores_the_highlights(lib,
     band = {"id": "h", "tool": "highlighter", "color": "#ffff00", "alpha": 0.5, "width": 20}
     ink["pages"][0]["strokes"] = [{**band, "pts": [[10, 12, 0.5], [200, 12, 0.5]], "snapped_from": drawn}]
     ink["snap"] = "lines"
-    assert lib.json("POST", f"/n/{note}/ink", ink) == (200, {"saved": True})
+    assert lib.json("POST", f"/n/{note}/ink", ink)[1]["saved"] is True
 
     alone = lib.json("POST", "/api/compose", {"parts": [{"note": note}]})[1]["id"]
     kept = lib.json("GET", f"/n/{alone}/ink")[1]["ink"]
@@ -1003,7 +1020,7 @@ def test_compose_caps_the_ink_it_builds(lib, note, monkeypatch):
     ink = lib.json("GET", f"/n/{note}/ink")[1]["ink"]
     stroke = {"id": "s", "tool": "pen", "color": "#000000", "alpha": 1, "width": 4, "pts": [[1, 1, 0.5]] * 500}
     ink["pages"][0]["strokes"] = [stroke]
-    assert lib.json("POST", f"/n/{note}/ink", ink) == (200, {"saved": True})
+    assert lib.json("POST", f"/n/{note}/ink", ink)[1]["saved"] is True
     monkeypatch.setattr(library, "COMPOSE_INK_BYTES", 50_000)
     assert lib.json("POST", "/api/compose", {"parts": [{"note": note, "pages": [0] * 3}]})[0] == 200
     assert lib.json("POST", "/api/compose", {"parts": [{"note": note, "pages": [0] * 20}]})[0] == 400

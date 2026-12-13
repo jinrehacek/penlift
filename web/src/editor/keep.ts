@@ -1,8 +1,8 @@
 // "Keep offline" in the editor's settings menu: the same copy the library's card menu keeps (see offline.ts).
 import { formatBytes } from "../common";
 import { drop, keep, keptInfo, offlineSupported } from "../offline";
-import { NOTE_ID } from "../offline-keys";
-import { status } from "./state";
+import { NOTE_CACHE, NOTE_ID } from "../offline-keys";
+import { S, status } from "./state";
 
 const id = location.pathname.split("/")[2] ?? "";
 export const offlineHere = { available: false, kept: false };
@@ -35,4 +35,14 @@ export async function toggleKept() {
   } catch {
     status("couldn't keep this note offline; check the connection", true);
   }
+}
+
+/** After the server took a save: the kept copy gets the same ink, so reading it offline later shows this session
+ * and a save from it doesn't look like a change made elsewhere. `body` is the JSON the server took. */
+export function rememberSaved(body: string) {
+  if (!offlineHere.kept) return;
+  const json = `{"meta":${JSON.stringify(S.META)},"ink":${body}}`;
+  void caches
+    .open(NOTE_CACHE + id)
+    .then((c) => c.put(`/n/${id}/ink`, new Response(json, { headers: { "Content-Type": "application/json" } })));
 }

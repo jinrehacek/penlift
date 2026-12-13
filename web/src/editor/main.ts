@@ -12,7 +12,7 @@ import {
   moveSelection,
   openSnapMenu,
   redoStack,
-  save,
+  saveExplicit,
   sel,
   select,
   swap,
@@ -236,7 +236,7 @@ addEventListener("click", (e) => {
 addEventListener("resize", () => {
   if (zoomMode) zoomTo(zoomMode);
 });
-$("#save").onclick = save;
+$("#save").onclick = () => void saveExplicit();
 $("#snap").onclick = openSnapMenu;
 $("#export").onclick = () => exportPdf(null);
 $("#favadd").onclick = addFav;
@@ -391,7 +391,7 @@ addEventListener("keydown", (e) => {
     swap(redoStack, undoStack);
   } else if (mod && k === "s") {
     e.preventDefault();
-    save();
+    void saveExplicit();
   } else if (mod && k === "a" && sel.page >= 0) {
     e.preventDefault();
     select(

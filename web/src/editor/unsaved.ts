@@ -99,7 +99,9 @@ addEventListener("beforeunload", (e) => {
     // sent now, so only the browser's question can keep it, for the second before the autosave would run.
     const body = JSON.stringify(S.INK);
     if (body.length < KEEPALIVE_MAX) {
-      void fetch("ink", { method: "POST", body, keepalive: true, headers: { "X-CSRFToken": csrf() } });
+      const headers: Record<string, string> = { "X-CSRFToken": csrf() };
+      if (S.META.version) headers["If-Match"] = S.META.version; // a refused save here loses only this last edit
+      void fetch("ink", { method: "POST", body, keepalive: true, headers });
       return;
     }
   }

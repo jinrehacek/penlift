@@ -404,15 +404,24 @@ def ink(request, nid):
 def get_ink(request, note):
     # a scan's lighter viewing copy once it exists; a different path, so ranges of the two files never mix
     bg = "view.pdf" if note.view() else "bg.pdf"
-    meta = {"name": note.name, "sizes": note.sizes, "library": note.library, "bg": f"{bg}?v={note.bg_version}"}
+    meta = {
+        "name": note.name,
+        "sizes": note.sizes,
+        "library": note.library,
+        "bg": f"{bg}?v={note.bg_version}",
+        "version": note.version,
+    }
     return json_response({"meta": meta, "ink": note.ink})
 
 
 @post_api
 @with_note
 def save_ink(request, note):
-    note.save(body_json(request))
-    return json_response({"saved": True})
+    """Saves the editor's ink. With If-Match, only over the version the editor's ink came from: 409 otherwise."""
+    version = note.save(body_json(request), request.headers.get("If-Match"))
+    if version is None:
+        return json_response({"error": "the note changed elsewhere", "version": note.version}, 409)
+    return json_response({"saved": True, "version": version})
 
 
 @require_GET

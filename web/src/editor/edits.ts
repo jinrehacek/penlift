@@ -1,6 +1,7 @@
 // biome-ignore-all lint/style/useTemplate: code moved as is from editor.html
-import { $, post } from "../common";
+import { $, csrf, post } from "../common";
 import { imagesOf } from "./geometry";
+import { rememberSaved } from "./keep";
 import { placePop } from "./panels";
 import { renderPage, renderSelection } from "./render";
 import { dirty, edits, S, setDirty, snapMode, status } from "./state";
@@ -95,7 +96,31 @@ export function save(): Promise<boolean> {
   queue = queue.then(saveNow);
   return queue;
 }
+
+// The server takes a save only over the version our ink came from (meta.version), so a copy that fell behind,
+// one kept on this device for offline reading or a second device, never silently overwrites newer ink.
+let conflict: string | null = null; // the server's version, when it refused ours
+const CONFLICT = "changed elsewhere: not saved · Save overwrites it, reload drops your changes";
+/** The Save button and Ctrl+S: after a conflict, asks whether to overwrite the server's newer ink. */
+export async function saveExplicit() {
+  if (conflict !== null) {
+    if (
+      !confirm(
+        "This note changed elsewhere since you opened it, on another device or while you were offline. Save your version over it? The changes made elsewhere will be lost.",
+      )
+    )
+      return;
+    S.META.version = conflict;
+    conflict = null;
+  }
+  await save();
+}
+
 async function saveNow() {
+  if (conflict !== null) {
+    status(CONFLICT, true);
+    return false;
+  }
   if (!dirty) {
     status("saved"); // nothing new, or an earlier queued save already sent it
     return true;
@@ -103,8 +128,19 @@ async function saveNow() {
   const at = edits;
   saving = true;
   try {
-    const r = await post("ink", JSON.stringify(S.INK));
+    const body = JSON.stringify(S.INK);
+    const headers: Record<string, string> = { "X-CSRFToken": csrf() };
+    if (S.META.version) headers["If-Match"] = S.META.version;
+    const r = await fetch("ink", { method: "POST", body, headers });
+    if (r.status === 409) {
+      conflict = ((await r.json()) as { version: string }).version;
+      lastSaveFailed = true;
+      status(CONFLICT, true);
+      return false;
+    }
     if (!r.ok) throw new Error(String(r.status));
+    S.META.version = ((await r.json()) as { version?: string }).version;
+    rememberSaved(body);
   } catch {
     lastSaveFailed = true;
     status(navigator.onLine ? "save failed" : "offline · not saved yet", !navigator.onLine);
