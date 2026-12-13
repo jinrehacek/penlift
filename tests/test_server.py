@@ -356,6 +356,19 @@ def test_saving_over_a_newer_version_is_refused(lib, note):
     assert lib.json("POST", f"/n/{note}/ink", ink)[0] == 200
 
 
+def test_agent_search_reads_a_few_new_notes_at_a_time(lib, tmp_path):
+    make_pdf(str(tmp_path / "l.pdf"))
+    for i in range(5):
+        r = lib.post("/api/upload", (tmp_path / "l.pdf").read_bytes(), headers={"X-Filename": f"Lecture {i}.pdf"})
+        assert r.status == 200
+    status, first = lib.json("GET", "/api/agent/search?q=sit%20AMET")
+    assert status == 200 and first["searched"] == 3 and len(first["skipped"]) == 2
+    assert len(first["hits"]) == 3 * 80 and first["hits"][0]["name"] == "Lecture 0"
+    _, second = lib.json("GET", "/api/agent/search?q=sit%20AMET")
+    assert second["searched"] == 5 and second["skipped"] == [] and len(second["hits"]) == 400
+    assert lib.json("GET", "/api/agent/search?q=")[0] == 400
+
+
 def test_text_box_and_chapters(lib, note):
     status, box = lib.json("GET", f"/n/{note}/textbox")
     assert status == 200
@@ -587,6 +600,9 @@ def test_note_routes_hide_other_users_notes(start, tmp_path, lib, note):
         ("GET", "/n/{}/bg.pdf", None),
         ("GET", "/n/{}/view.pdf", None),
         ("GET", "/n/{}/find?q=lorem", None),
+        ("GET", "/api/agent/notes/{}", None),
+        ("GET", "/api/agent/notes/{}/pages/1.png", None),
+        ("GET", "/api/agent/notes/{}/pages/1.txt", None),
         ("GET", "/n/{}/" + export, None),
         ("GET", "/api/notes/{}/thumb.png", None),
         ("POST", "/n/{}/ink", {**ink, "pages": []}),

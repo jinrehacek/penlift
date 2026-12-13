@@ -194,6 +194,13 @@ class Note:
             self._version = None
             return self.version
 
+    def page_png(self, page, dpi, marker_hides_paper=True):
+        """One page (0-based) with its ink as PNG bytes, rendered by the worker."""
+        if not self.worker:
+            raise ValueError("pages are rendered only in a library")
+        with self.worker.task("page", self.id, page=page, dpi=dpi, marker=bool(marker_hides_paper)) as output:
+            return (output / "page.png").read_bytes()
+
     def export(self, chapter_index=None, marker_hides_paper=True):
         self.export_dir.mkdir(parents=True, exist_ok=True)
         if self.worker:

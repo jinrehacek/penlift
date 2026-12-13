@@ -59,6 +59,10 @@ a.secondary:hover { text-decoration: none; }
 .msg:empty { display: none; }
 .row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 6px 0; }
 .row b { overflow-wrap: anywhere; }
+.tokenform { display: flex; gap: 8px; margin-top: 10px; }
+.tokenform input { flex: 1; }
+#newkey code { display: block; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg);
+  font: 13px/1.4 ui-monospace, monospace; overflow-wrap: anywhere; user-select: all; }
 .bar { height: 6px; margin: 8px 0 4px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .bar span { display: block; height: 100%; background: var(--accent); }
 .bar.full span { background: var(--danger); }
