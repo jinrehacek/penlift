@@ -5,6 +5,7 @@
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import * as pdfjs from "pdfjs-dist";
 import { drag } from "./input";
+import { loadFailed, pagePainted } from "./loading";
 import { status } from "./state";
 import type { Page } from "./types";
 
@@ -23,6 +24,7 @@ function fail(why: unknown) {
   failed = true;
   console.error("background", why);
   status("couldn't load the page backgrounds; reload to try again", true);
+  loadFailed();
   void loading?.destroy(); // pending pages reject instead of waiting for data that won't come
 }
 
@@ -169,11 +171,13 @@ async function render(pg: Page, dpi: number) {
     if (pg.near) {
       swap(pg, cv);
       pg.dpi = dpi;
+      pagePainted(pg);
     } else cv.width = cv.height = 0;
   } catch (e) {
     if (!(e instanceof pdfjs.RenderingCancelledException) && !failed) {
       console.error("page", pg.i + 1, e); // one broken page leaves the others working
       status(`couldn't draw page ${pg.i + 1}`, true);
+      pagePainted(pg); // the note is open, with this page blank: the status line says why
     }
   } finally {
     running--;
