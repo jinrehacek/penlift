@@ -368,79 +368,6 @@ async function privacy(): Promise<void> {
   wireLinks();
 }
 
-async function account(): Promise<void> {
-  document.title = "Account · Penlift";
-  const info = await whoAmI();
-  if (!info.user) {
-    location.href = "/login?next=/account";
-    return;
-  }
-  const used = info.usage ?? 0;
-  const quota = info.quota ?? 1;
-  const hasPassword = info.user.password !== false;
-  const google = info.user.providers?.includes("google")
-    ? '<div class="row"><span class="small">Logs in with</span><b>Google</b></div>'
-    : "";
-  const view = show(`${preferences("Account", true)}
-    <div class="row"><span class="small">Email</span><b id="email"></b></div>${google}
-    <h2>Storage</h2>
-    <div class="bar"><span></span></div>
-    <div class="row small"><span id="used"></span><span id="quota"></span></div>
-    <p class="small">Uploaded files and your ink count. Page images and exported PDFs don't.</p>
-    <hr>
-    ${
-      hasPassword
-        ? `<h2>Change password</h2>
-    <form>
-      <label for="current">Current password</label><input id="current" name="current" type="password" autocomplete="current-password" required>`
-        : `<h2>Set a password</h2>
-    <p class="small">You log in with Google. A password lets you log in with your email as well.</p>
-    <form>`
-    }
-      <label for="password">New password</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="10" required>
-      <button class="primary">${hasPassword ? "Change password" : "Set password"}</button>
-      <p id="msg" class="msg"></p>
-    </form>
-    <div class="actions"><a href="/admin/" id="admin" hidden>Admin</a>
-      <span style="flex:1"></span><button class="secondary" id="logout" type="button">Log out</button></div>
-    <hr>
-    <h2>Agent access</h2>
-    <p class="small">A token lets an AI agent or a script read your notes: list them, see a page with its handwriting, read its printed text and search across notes. It can't change or delete anything. Paste it only into tools you trust.</p>
-    <div id="tokens"></div>
-    <form id="newtoken" class="tokenform">
-      <input name="name" type="text" maxlength="80" placeholder="Name, e.g. Claude on my laptop" aria-label="Token name">
-      <button class="secondary">Create token</button>
-    </form>
-    <div id="newkey" hidden><p class="small">Copy it now. It won't be shown again.</p><code></code></div>
-    <p id="tokenmsg" class="msg error"></p>`);
-  wireLinks();
-  $("#email", view).textContent = info.user.email;
-  $("#used", view).textContent = `${formatBytes(used)} used`;
-  $("#quota", view).textContent = `of ${formatBytes(quota)}`;
-  $<HTMLElement>(".bar span", view).style.width = `${Math.min(100, (100 * used) / quota)}%`;
-  $(".bar", view).classList.toggle("full", used >= quota);
-  $("#admin", view).hidden = !info.user.admin;
-  $("#logout", view).onclick = () => void logout();
-  void wireTokens();
-  onSubmit(async (data) => {
-    const r = await api(
-      "POST",
-      "/account/password/change",
-      hasPassword
-        ? { current_password: String(data.get("current")), new_password: String(data.get("password")) }
-        : { new_password: String(data.get("password")) },
-    );
-    if (r.status === 200 && hasPassword) {
-      $<HTMLFormElement>("form").reset();
-      message("Password changed.", "ok");
-    } else if (r.status === 200) {
-      who = undefined; // the page now shows "Change password"
-      await account();
-      message("Password set. You can log in with your email and this password too.", "ok");
-    } else errors(r);
-  });
-}
-
 interface AgentToken {
   id: number;
   name: string;
@@ -504,6 +431,80 @@ async function wireTokens(): Promise<void> {
     await render();
   };
   await render();
+}
+
+async function account(): Promise<void> {
+  document.title = "Account · Penlift";
+  const info = await whoAmI();
+  if (!info.user) {
+    location.href = "/login?next=/account";
+    return;
+  }
+  const used = info.usage ?? 0;
+  const quota = info.quota ?? 1;
+  const hasPassword = info.user.password !== false;
+  const google = info.user.providers?.includes("google")
+    ? '<div class="row"><span class="small">Logs in with</span><b>Google</b></div>'
+    : "";
+  const view = show(`${preferences("Account", true)}
+    <div class="row"><span class="small">Email</span><b id="email"></b></div>${google}
+    <h2>Storage</h2>
+    <div class="bar"><span></span></div>
+    <div class="row small"><span id="used"></span><span id="quota"></span></div>
+    <p class="small">Uploaded files and your ink count. Page images and exported PDFs don't.</p>
+    <hr>
+    ${
+      hasPassword
+        ? `<h2>Change password</h2>
+    <form>
+      <label for="current">Current password</label><input id="current" name="current" type="password" autocomplete="current-password" required>`
+        : `<h2>Set a password</h2>
+    <p class="small">You log in with Google. A password lets you log in with your email as well.</p>
+    <form>`
+    }
+      <label for="password">New password</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="10" required>
+      <button class="primary">${hasPassword ? "Change password" : "Set password"}</button>
+      <p id="msg" class="msg"></p>
+    </form>
+    <hr>
+    <h2>Agent access</h2>
+    <p class="small">A token lets an AI agent or a script read your notes: list them, see a page with its handwriting, read its printed text and search across notes. It can't change or delete anything. Paste it only into tools you trust.</p>
+    <div id="tokens"></div>
+    <form id="newtoken" class="tokenform">
+      <input name="name" type="text" maxlength="80" placeholder="Name, e.g. Claude on my laptop" aria-label="Token name">
+      <button class="secondary">Create token</button>
+    </form>
+    <div id="newkey" hidden><p class="small">Copy it now. It won't be shown again.</p><code></code></div>
+    <p id="tokenmsg" class="msg error"></p>
+    <hr>
+    <div class="actions"><a href="/admin/" id="admin" hidden>Admin</a>
+      <span style="flex:1"></span><button class="secondary" id="logout" type="button">Log out</button></div>`);
+  wireLinks();
+  void wireTokens();
+  $("#email", view).textContent = info.user.email;
+  $("#used", view).textContent = `${formatBytes(used)} used`;
+  $("#quota", view).textContent = `of ${formatBytes(quota)}`;
+  $<HTMLElement>(".bar span", view).style.width = `${Math.min(100, (100 * used) / quota)}%`;
+  $(".bar", view).classList.toggle("full", used >= quota);
+  $("#admin", view).hidden = !info.user.admin;
+  $("#logout", view).onclick = () => void logout();
+  onSubmit(async (data) => {
+    const r = await api(
+      "POST",
+      "/account/password/change",
+      hasPassword
+        ? { current_password: String(data.get("current")), new_password: String(data.get("password")) }
+        : { new_password: String(data.get("password")) },
+    );
+    if (r.status === 200 && hasPassword) {
+      $<HTMLFormElement>("form").reset();
+      message("Password changed.", "ok");
+    } else if (r.status === 200) {
+      who = undefined; // the page now shows "Change password"
+      await account();
+      message("Password set. You can log in with your email and this password too.", "ok");
+    } else errors(r);
+  });
 }
 
 async function settings(): Promise<void> {

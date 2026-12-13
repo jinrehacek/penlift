@@ -251,16 +251,6 @@ def test_admin_takes_over_single_user_notes(start_both, tmp_path):
         Instance.objects.filter(pk=1).update(notes_adopted=False)
 
 
-def test_admin_uses_the_login_page(accounts):
-    c = accounts()
-    r = c.get("/admin/")
-    assert r.status == 302
-    r = c.get(r.headers["Location"])
-    assert (r.status, r.headers["Location"]) == (302, "/login?next=%2Fadmin%2F")
-    sign_up(c)
-    assert c.get("/admin/login/").status == 403  # logged in, but not an admin
-
-
 def test_agent_tokens_read_notes_and_nothing_else(accounts, tmp_path):
     from test_server import Client
 
@@ -306,15 +296,25 @@ def test_agent_tokens_read_notes_and_nothing_else(accounts, tmp_path):
     assert bob.json("POST", f"/api/account/tokens/{made['id']}/revoke")[0] == 404
 
 
+def test_admin_uses_the_login_page(accounts):
+    c = accounts()
+    r = c.get("/admin/")
+    assert r.status == 302
+    r = c.get(r.headers["Location"])
+    assert (r.status, r.headers["Location"]) == (302, "/login?next=%2Fadmin%2F")
+    sign_up(c)
+    assert c.get("/admin/login/").status == 403  # logged in, but not an admin
+
+
 def test_accounts_off_hides_account_routes(start_both, tmp_path):
     c = start_both(str(tmp_path / "data"), accounts=False)
     assert c.json("GET", "/api/account") == (200, {"accounts": False})
     for path in ("/login", "/signup", "/account", "/admin/", f"{API}/auth/session", "/accounts/google/login/callback/"):
         assert c.get(path).status == 404, path
-    assert c.get("/api/account/tokens").status == 404  # no tokens: the LAN password covers agents too
-    assert c.json("GET", "/api/agent/notes") == (200, [])
     r = c.get("/settings")  # settings belong to the implicit user then
     assert (r.status, r.headers["Content-Type"]) == (200, "text/html; charset=utf-8")
+    assert c.get("/api/account/tokens").status == 404  # no tokens: the LAN password covers agents too
+    assert c.json("GET", "/api/agent/notes") == (200, [])
 
 
 @pytest.fixture
