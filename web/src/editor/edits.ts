@@ -19,7 +19,16 @@ export function restorePage(pi: number, data: string) {
   if (st.images.length || S.INK.pages[pi].images) S.INK.pages[pi].images = st.images;
 }
 export function snapshot(pi: number) {
-  undoStack.push({ pi, data: pageState(pi) });
+  record({ pi, data: pageState(pi) });
+}
+/** The undo step for a pen stroke just added to page pi. snapshot() copies the whole page, which took 20 to 60 ms
+ * on pages of 1,000 strokes in desktop Chromium, at every pen-up, just as the next stroke starts. Highlighters
+ * still take a snapshot: text snap may replace them with other strokes after the fact. */
+export function recordAdd(pi: number, s: Stroke) {
+  record({ pi, add: s });
+}
+function record(e: UndoEntry) {
+  undoStack.push(e);
   if (undoStack.length > 200) undoStack.shift();
   redoStack = [];
   setDirty(true);
@@ -27,7 +36,7 @@ export function snapshot(pi: number) {
 export function swap(from: UndoEntry[], to: UndoEntry[]) {
   const e = from.pop();
   if (!e) return;
-  if (e.pi < 0) {
+  if (e.pi < 0 && "data" in e) {
     // whole-document step (snap / unsnap)
     to.push({ pi: -1, data: JSON.stringify(S.INK.pages.map((p) => p.strokes)) });
     (JSON.parse(e.data) as Stroke[][]).forEach((st, i) => {
@@ -39,8 +48,19 @@ export function swap(from: UndoEntry[], to: UndoEntry[]) {
     setDirty(true);
     return;
   }
-  to.push({ pi: e.pi, data: pageState(e.pi) });
-  restorePage(e.pi, e.data);
+  if ("add" in e) {
+    // later steps are undone already, but may have put copies in place of the objects: find the stroke by id
+    const list = S.INK.pages[e.pi].strokes,
+      at = list.findIndex((s) => s.id === e.add.id);
+    if (at >= 0) to.push({ pi: e.pi, readd: list.splice(at, 1)[0], at });
+  } else if ("readd" in e) {
+    const list = S.INK.pages[e.pi].strokes;
+    list.splice(Math.min(e.at, list.length), 0, e.readd);
+    to.push({ pi: e.pi, add: e.readd });
+  } else {
+    to.push({ pi: e.pi, data: pageState(e.pi) });
+    restorePage(e.pi, e.data);
+  }
   const ids = new Set([...S.INK.pages[e.pi].strokes, ...imagesOf(e.pi)].map((x) => x.id));
   sel.ids = new Set([...sel.ids].filter((id) => ids.has(id)));
   renderPage(e.pi);

@@ -101,11 +101,13 @@ export interface Selection {
   ids: Set<string>;
 }
 
-/** An undo step: one page's strokes and images as JSON, or every page's (`pi` -1) for snap and unsnap. */
-export interface UndoEntry {
-  pi: number;
-  data: string;
-}
+/** An undo step: one page's strokes and images as JSON, or every page's (`pi` -1) for snap and unsnap.
+ * A pen stroke just drawn is cheaper to record: `add` (undo takes it off the page again), and its inverse
+ * `readd` (redo puts it back at index `at`). */
+export type UndoEntry =
+  | { pi: number; data: string }
+  | { pi: number; add: Stroke }
+  | { pi: number; readd: Stroke; at: number };
 
 /** Transform of the live canvas for the stroke being drawn. */
 export interface LiveStroke {

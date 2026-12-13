@@ -2,7 +2,7 @@
 // biome-ignore-all lint/style/noNonNullAssertion: values the inline script also took as present: set by init(), or checked by the caller
 // biome-ignore-all lint/style/useTemplate: code moved as is from editor.html
 import { $ } from "../common";
-import { moveSelection, restorePage, sel, select, snapshot, soleImage, undoStack } from "./edits";
+import { moveSelection, recordAdd, restorePage, sel, select, snapshot, soleImage, undoStack } from "./edits";
 import { areaShare, CORNERS, hitItem, hitTest, imagesOf, lassoIds, ptsAttr, resizedBox } from "./geometry";
 import {
   appendStroke,
@@ -73,9 +73,9 @@ function cancelDrag() {
     liveClear();
     live.cv.classList.remove("hl");
   } else if (d.kind === "erase") {
-    const u = undoStack.pop();
-    if (d.n) {
-      restorePage(d.pi, u!.data);
+    const u = undoStack.pop(); // the snapshot the erase took as it started
+    if (d.n && u && "data" in u) {
+      restorePage(d.pi, u.data);
       renderPage(d.pi);
     }
   } else if (d.kind === "move") renderSelection();
@@ -295,7 +295,8 @@ export function onUp(pi: number, e: PointerEvent) {
   } else if (d.kind === "erase") {
     if (!d.n) undoStack.pop();
   } else if (d.kind === "draw") {
-    snapshot(pi);
+    if (d.s.tool === "highlighter") snapshot(pi);
+    else recordAdd(pi, d.s);
     S.INK.pages[pi].strokes.push(d.s);
     appendStroke(pi, d.s); // just this stroke, not the whole page
     requestAnimationFrame(() => {
