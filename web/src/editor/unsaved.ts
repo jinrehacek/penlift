@@ -85,10 +85,15 @@ addEventListener("visibilitychange", () => {
   }
 });
 
+// back online: save what waited, instead of waiting for the next retry
+addEventListener("online", () => {
+  if (dirty && unsavedPref() === "autosave") scheduleAutosave(0);
+});
+
 addEventListener("beforeunload", (e) => {
   const pref = unsavedPref();
   if (leaving || pref === "discard" || !(dirty || saving)) return;
-  if (pref === "autosave" && dirty && !saving && !lastSaveFailed) {
+  if (pref === "autosave" && dirty && !saving && !lastSaveFailed && navigator.onLine) {
     // A small note fits in a request that outlives the page. Nothing can confirm that it lands, so this is
     // only for a server that took the last save; after a failed save the browser asks. A big note can't be
     // sent now, so only the browser's question can keep it, for the second before the autosave would run.

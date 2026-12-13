@@ -1,6 +1,7 @@
 // biome-ignore-all lint/style/useTemplate: code moved as is from editor.html
 import { $, UNSAVED_DEFAULT, updateSettings } from "../common";
 import { penOnly, setFingerPref } from "./input";
+import { offlineHere, toggleKept } from "./keep";
 import { labelToolKeys } from "./keys";
 import { layoutPanels, placePop, toggleFocus } from "./panels";
 import { pages, status, width } from "./state";
@@ -172,6 +173,16 @@ export const openSettingsMenu = (e: MouseEvent) => {
     status("focus mode · Shift+D or the edge brings the toolbar back");
   };
   m.appendChild(fm);
+  if (offlineHere.available) {
+    const k = document.createElement("button");
+    k.innerHTML = `<span>${offlineHere.kept ? "✓ " : ""}Keep offline</span><kbd>this device</kbd>`;
+    k.title = "Download this note so it opens without a connection. Logging out removes it.";
+    k.onclick = () => {
+      m.classList.remove("open");
+      void toggleKept();
+    };
+    m.appendChild(k);
+  }
   m.appendChild(document.createElement("hr"));
   const keys = document.createElement("button");
   keys.innerHTML = "<span>Keyboard shortcuts</span><kbd>?</kbd>";

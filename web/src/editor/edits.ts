@@ -107,7 +107,7 @@ async function saveNow() {
     if (!r.ok) throw new Error(String(r.status));
   } catch {
     lastSaveFailed = true;
-    status("save failed");
+    status(navigator.onLine ? "save failed" : "offline · not saved yet", !navigator.onLine);
     return false;
   } finally {
     saving = false;

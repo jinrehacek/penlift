@@ -22,6 +22,7 @@ import { bindFind, closeFind, findOpen, findStep, openFind } from "./find";
 import { imagesOf } from "./geometry";
 import { shotDrop, shotInkChanged, shotQueueAdd } from "./inkshot";
 import { drag, onDown, onMove, onUp, PALM_MS, penLast, stopFling } from "./input";
+import { initKeep } from "./keep";
 import { HOME_ARROWS, keyScheme, keySheet, toolForKey } from "./keys";
 import { bindPanels, layoutPanels, OCC, toggleFocus } from "./panels";
 import { blankCanvas, dropBackground, openBackground } from "./pdf";
@@ -48,6 +49,7 @@ async function init() {
   S.INK = r.ink;
   S.META = r.meta;
   openBackground(S.META.bg);
+  void initKeep(!!S.META.library, S.META.bg);
   S.PW = S.INK.page_w;
   if (S.META.library) $("#home").hidden = false;
   guardLink($<HTMLAnchorElement>("#home"));
