@@ -22,7 +22,7 @@ The editor renders pages with PDF.js from byte ranges of the note's PDF ([#25](h
 
 - [x] Compare Poppler page images with PDF.js range requests in Firefox and Chromium. The harness and demo live in `bench/render/`.
 - [ ] Try PDF.js on the Galaxy Tab and in Zen with the demo. Watch S Pen stalls while pages render.
-- [ ] Make scanned PDFs light to view. Each page of the 41-page test scan is a 300 DPI JPEG of about 5 MB, and PDF.js downloads and decodes each one: jumps took 5 to 11 s and the browser peaked near 1 GB. Try a downscaled viewing copy made at import, keeping the original for export.
+- [x] Make scanned PDFs light to view. The editor reads a copy with the page JPEGs at 150 DPI: on the 41-page test scan, jumps fell from 4.6 to 1.0 s and a session fetched 12.6 MB instead of 140 MB. Export and search keep the original.
 
 ### Samsung Notes write-back
 
