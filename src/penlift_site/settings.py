@@ -201,6 +201,7 @@ ACCOUNT_RATE_LIMITS = {
     "login": "30/m/ip",
     "login_failed": "10/m/ip,5/5m/key",
     "reset_password": "5/h/ip,3/h/key",
+    "reauthenticate": "5/5m/user",  # also guards the password that deletes an account
 }
 # The client address is REMOTE_ADDR: behind a proxy, waitress already takes it from X-Forwarded-For
 # (PENLIFT_TRUSTED_PROXY), so allauth must not read that header a second time.

@@ -404,7 +404,7 @@ def test_scans_get_a_lighter_viewing_copy(lib, note, tmp_path):
         if bg.startswith("view.pdf"):
             break
         time.sleep(0.1)
-    assert bg.startswith("view.pdf?v=")
+    assert bg.startswith("view.pdf?dpi=150&v=")
     view, original = lib.get(f"/n/{scan}/{bg}"), lib.get(f"/n/{scan}/bg.pdf")
     assert view.status == 200 and len(view.data) < len(original.data) / 2
     with pikepdf.open(io.BytesIO(view.data)) as a, pikepdf.open(io.BytesIO(original.data)) as b:
@@ -416,6 +416,19 @@ def test_scans_get_a_lighter_viewing_copy(lib, note, tmp_path):
     time.sleep(0.5)
     assert lib.json("GET", f"/n/{note}/ink")[1]["meta"]["bg"].startswith("bg.pdf?v=")
     assert lib.get(f"/n/{note}/view.pdf").status == 404
+    assert lib.get(f"/n/{scan}/view.pdf?dpi=300").status == 404  # only the resolutions Settings offers
+    # Settings picks the resolution, or the original
+    lib.json("POST", "/api/settings", {"scanDpi": 200})
+    for _ in range(100):
+        bg = lib.json("GET", f"/n/{scan}/ink")[1]["meta"]["bg"]
+        if bg.startswith("view.pdf"):
+            break
+        time.sleep(0.1)
+    assert bg.startswith("view.pdf?dpi=200&v=")
+    with pikepdf.open(io.BytesIO(lib.get(f"/n/{scan}/{bg}").data)) as pdf:
+        assert int(next(iter(pdf.pages[0].get_images().values())).Width) == 1653
+    lib.json("POST", "/api/settings", {"scanDpi": 0})
+    assert lib.json("GET", f"/n/{scan}/ink")[1]["meta"]["bg"].startswith("bg.pdf?v=")
 
 
 def test_find_text(lib, note):
