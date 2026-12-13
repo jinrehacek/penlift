@@ -7,11 +7,14 @@ type Hit = { page: number; rects: number[][]; before: string; match: string; aft
 
 const DEBOUNCE_MS = 250;
 const SLOW_MS = 1500;
+const SLOW_TEXT = "reading the text for search…";
 let hits: Hit[] = [];
 let cur = -1;
 let asked = ""; // the query the hits belong to
 let timer = 0;
 let seq = 0; // a newer query wins over an older reply that arrives late
+let busy = false; // a search is in flight
+let queued: string | null = null; // the query to send when it returns
 
 const bar = () => $("#find");
 const input = () => $<HTMLInputElement>("#findq");
@@ -30,6 +33,7 @@ export function closeFind() {
   $("#findbtn").classList.remove("on");
   clearTimeout(timer);
   seq++;
+  queued = null;
   hits = [];
   cur = -1;
   asked = "";
@@ -39,31 +43,47 @@ export function closeFind() {
 
 export const toggleFind = () => (findOpen() ? closeFind() : openFind());
 
-async function run(q: string) {
-  const mine = ++seq;
+function run(q: string) {
+  ++seq;
   asked = q;
+  queued = null;
   if (!q) {
     show([], false);
     return;
   }
   $("#findcount").textContent = "…";
+  // one search at a time: the server answers each, even after the browser stops waiting, and the first search
+  // of a long book takes a server thread for most of a minute. The newest query waits for the reply instead.
+  if (busy) queued = q;
+  else send(q);
+}
+
+async function send(q: string) {
+  const mine = seq;
+  busy = true;
   // the first search of a note reads all its text, which takes a while for a long book
-  const slow = window.setTimeout(() => mine === seq && status("reading the text for search…", true), SLOW_MS);
-  let r: { hits: Hit[]; more: boolean } = { hits: [], more: false };
+  const slow = window.setTimeout(() => mine === seq && status(SLOW_TEXT, true), SLOW_MS);
+  let r: { hits: Hit[]; more: boolean } | null = null;
+  let failed = "";
   try {
     const res = await fetch(`find?q=${encodeURIComponent(q)}`);
     if (res.ok) r = await res.json();
-    else if (mine === seq) $("#findcount").textContent = res.status === 400 ? "too long" : "failed";
-    if (!res.ok) return;
+    else failed = res.status === 400 ? "too long" : "failed";
   } catch {
-    if (mine === seq) $("#findcount").textContent = "offline";
-    return;
+    failed = "offline";
   } finally {
+    busy = false;
     clearTimeout(slow);
-    if ($("#status").textContent === "reading the text for search…") status(dirty ? "unsaved changes" : "");
+    if ($("#status").textContent === SLOW_TEXT) status(dirty ? "unsaved changes" : "");
   }
-  if (mine !== seq) return;
-  show(r.hits, r.more);
+  if (queued !== null) {
+    const next = queued;
+    queued = null;
+    send(next);
+  } else if (mine === seq) {
+    if (r) show(r.hits, r.more);
+    else $("#findcount").textContent = failed;
+  }
 }
 
 function show(found: Hit[], more: boolean) {

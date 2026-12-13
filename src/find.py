@@ -14,6 +14,7 @@ import html
 import os
 import re
 import subprocess
+import threading
 import unicodedata
 from array import array
 from dataclasses import dataclass
@@ -53,6 +54,17 @@ def extract(pdf, out, *, executable="pdftotext", scratch=None):
                     f.write(f"{page}\t{max(line, 0)}\t{x0}\t{y0}\t{x1}\t{y1}\t{word}\n")
     os.remove(scratch)
     return page + 1
+
+
+_guard = threading.Lock()
+_locks: dict[str, threading.Lock] = {}
+
+
+def lock(key):
+    """One lock per words file: a slow typist sends a search per pause, and only the first should extract the text
+    or build the index; the others wait for it instead of each taking a server thread to repeat the work."""
+    with _guard:
+        return _locks.setdefault(str(key), threading.Lock())
 
 
 def fold(s):
@@ -123,7 +135,8 @@ def search(path, query):
     hits = []
     if not q:
         return hits, False
-    pages = index(str(path), os.stat(path).st_mtime_ns)
+    with lock(path):
+        pages = index(str(path), os.stat(path).st_mtime_ns)
     for p in sorted(pages):
         page = pages[p]
         at = page.folded.find(q)

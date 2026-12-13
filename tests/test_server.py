@@ -683,6 +683,34 @@ def test_single_note_mode(start, tmp_path):
     assert re.fullmatch(r"/n/local/", r.headers["Location"])
 
 
+def test_concurrent_first_searches_extract_once(start, tmp_path, monkeypatch):
+    """A slow typist sends a search per pause; while the text is still being read, the later ones wait for it."""
+    import find
+    import ink as inkmod
+
+    pdf = str(tmp_path / "one.pdf")
+    make_pdf(pdf, pages=1)
+    c = start(single=inkmod.from_pdf(pdf, str(tmp_path / "one")))
+    runs, real = [], find.extract
+
+    def slow(*args, **kw):
+        runs.append(1)
+        time.sleep(0.5)
+        return real(*args, **kw)
+
+    monkeypatch.setattr(find, "extract", slow)
+    results = []
+    threads = [
+        threading.Thread(target=lambda: results.append(c.json("GET", "/n/local/find?q=lorem"))) for _ in range(3)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(runs) == 1
+    assert [(status, len(r["hits"])) for status, r in results] == [(200, 40)] * 3
+
+
 def test_behind_an_https_proxy(start, tmp_path, monkeypatch):
     """Caddy terminates TLS: the browser's Origin is https://, the hop to the app is plain HTTP."""
     proxied = {"X-Forwarded-Proto": "https", "X-Forwarded-Host": "notes.example", "Origin": "https://notes.example"}

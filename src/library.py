@@ -106,15 +106,16 @@ class Note:
     def words(self):
         """The words file for search (see find.py), made on first use."""
         path = self.cache / "words.tsv"
-        if not path.exists():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            if self.worker:
-                with self.worker.task("words", self.id) as output:
-                    (output / "words.tsv").replace(path)
-            else:  # write aside and rename, so a search running alongside never reads half a file
-                part = path.with_name(f"words.{os.getpid()}.{threading.get_ident()}.part")
-                find.extract(self.bg, part)
-                part.replace(path)
+        with find.lock(path):
+            if not path.exists():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if self.worker:
+                    with self.worker.task("words", self.id) as output:
+                        (output / "words.tsv").replace(path)
+                else:  # write aside and rename, so another process searching alongside never reads half a file
+                    part = path.with_name(f"words.{os.getpid()}.part")
+                    find.extract(self.bg, part)
+                    part.replace(path)
         with contextlib.suppress(OSError):
             os.utime(path)  # in use: the cache purge keeps it
         return path
