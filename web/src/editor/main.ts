@@ -23,6 +23,7 @@ import { shotDrop, shotInkChanged, shotQueueAdd } from "./inkshot";
 import { drag, onDown, onMove, onUp, PALM_MS, penLast, stopFling } from "./input";
 import { HOME_ARROWS, keyScheme, keySheet, toolForKey } from "./keys";
 import { bindPanels, layoutPanels, toggleFocus } from "./panels";
+import { blankCanvas, dropBackground, openBackground } from "./pdf";
 import { liveInit, RAW, renderPage } from "./render";
 import { el, pages, S, status, width } from "./state";
 import { addFav, applyMarkerLook, FAVS, loadSettings, markFav, openSettingsMenu, setTool, tool, useFav } from "./tools";
@@ -45,6 +46,7 @@ async function init() {
   const r = (await (await fetch("ink")).json()) as { ink: Ink; meta: Meta };
   S.INK = r.ink;
   S.META = r.meta;
+  openBackground(S.META.bg);
   S.PW = S.INK.page_w;
   if (S.META.library) $("#home").hidden = false;
   guardLink($<HTMLAnchorElement>("#home"));
@@ -60,7 +62,10 @@ async function init() {
         if (pg.near) {
           sharpen(pg);
           if (!pg.shot) shotQueueAdd(pg);
-        } else shotDrop(pg);
+        } else {
+          shotDrop(pg);
+          dropBackground(pg);
+        }
       }),
     { rootMargin: "1500px" },
   );
@@ -78,8 +83,7 @@ async function init() {
     const paper = S.INK.pages[i] && S.INK.pages[i].paper;
     const under = el("svg", { viewBox: `0 0 ${S.PW} ${h}`, class: "under" });
     div.appendChild(under);
-    const img = document.createElement("img");
-    img.alt = "";
+    const img = blankCanvas(); // the background, drawn by pdf.ts
     div.appendChild(img);
     const svg = el("svg", { viewBox: `0 0 ${S.PW} ${h}` });
     // paper pages: an opaque paper-colored copy of every highlight, under the highlights (see applyMarkerLook)

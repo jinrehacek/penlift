@@ -13,12 +13,19 @@ sys.path.insert(0, str(Path(__file__).parent))
 from worker_sandbox import UNAVAILABLE, restrict
 
 
-def page_png(pdf, out, page, dpi, executable="pdftocairo"):
-    p = str(page + 1)
-    subprocess.run(
-        [executable, "-png", "-transp", "-r", str(dpi), "-singlefile", "-f", p, "-l", p, pdf, out],
-        check=True,
-    )
+def linearize(path):
+    """Rewrite the background so page 1 and an index of its objects come first. The editor reads it in byte ranges
+    with PDF.js, and on a 1,555-page textbook this cut the first page from 1.8 to 1.1 s and the bytes by a third."""
+    import pikepdf
+
+    tmp = path.with_suffix(".lin.pdf")
+    try:
+        with pikepdf.open(path) as pdf:
+            pdf.save(tmp, linearize=True)
+    except pikepdf.PdfError:  # unusual but readable files stay as they were
+        tmp.unlink(missing_ok=True)
+        return
+    tmp.replace(path)
 
 
 def import_note(note, output, ext, poppler, archive_limits):
@@ -37,6 +44,7 @@ def import_note(note, output, ext, poppler, archive_limits):
             else (ink.from_pdf(src, base))
         )
         data = ink.load(path)
+        linearize(output / "note.bg.pdf")
         # Include page 1's ink so handwritten notes get a meaningful thumbnail.
         first = output / "thumb.pdf"
         render.main(path, first, [0])
@@ -80,7 +88,7 @@ def compose(note, output, poppler):
         tree.extend(marks)
     with out.open_outline() as ol:
         ol.root.extend(tree)
-    out.save(output / "note.bg.pdf")
+    out.save(output / "note.bg.pdf", linearize=True)
     for src in sources:
         src.close()
     ink = str(note / "note.ink.json")
@@ -132,9 +140,6 @@ def ink_pages(path):
 
 def perform(op, note, output, args, poppler, archive_limits):
     bg = str(note / "note.bg.pdf")
-    if op == "page":
-        page_png(bg, output / "page", args["page"], args["dpi"], poppler["pdftocairo"])
-        return None
     if op == "lines":
         import snap
 
@@ -185,9 +190,8 @@ def main():
     if not restrict(note, output, config["poppler"]):
         os.write(2, UNAVAILABLE)
     result = perform(op, note, output, config["args"], config["poppler"], config["archive_limits"])
-    if op != "page":
-        with (output / "result.json").open("w") as f:
-            json.dump(result, f)
+    with (output / "result.json").open("w") as f:
+        json.dump(result, f)
 
 
 if __name__ == "__main__":

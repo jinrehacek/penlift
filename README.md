@@ -82,7 +82,7 @@ notes.example.com {
 | `PENLIFT_EMAIL_FROM` | Sender of account mail, for example `Penlift <penlift@example.com>` |
 | `PENLIFT_ALLOWED_HOSTS` | Comma-separated host names to answer to. Default: any. |
 | `PENLIFT_SECURE_COOKIES` | `off` to allow logins over plain HTTP. Default: `on` when accounts are on. |
-| `PENLIFT_CACHE_HOURS` | How long an unused page image or export stays in the cache, 72 by default |
+| `PENLIFT_CACHE_HOURS` | How long an unused export or text-line file stays in the cache, 72 by default |
 | `PENLIFT_IMAGE` | The image to run. Default `ghcr.io/jinrehacek/penlift:edge`, built from `main`. Tagged releases publish `:stable`. To run your own build: `docker build -t penlift:local .` and `PENLIFT_IMAGE=penlift:local`. |
 | `PENLIFT_DATA_DIR` | Notes folder on the host, `./data` by default |
 | `PENLIFT_PORT` | Host port on 127.0.0.1, 8765 by default |

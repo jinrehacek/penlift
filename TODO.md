@@ -12,12 +12,17 @@ The acceptance test is a semester of eleven separate lectures. Select them, fix 
 - [x] Sort Lecture 2 before Lecture 10. Let readers reorder the chapters, then download a PDF or create an editable Penlift note without changing the originals.
 - [x] Verify eleven lectures and all eleven bookmark destinations with Firefox and Chromium.
 - [ ] Repeat on the Galaxy Tab with real lecture files. Check images, pressure, grid paper, highlights, chapter jumps and the original notes.
+- [ ] Do a second pass on the library UI, mainly the tablet layout and touch interactions. Desktop works; the tablet has the most to fix.
 
 The library uses React, Radix menus and dialogs, and Tailwind. Keep the editor independent so a pen movement never needs to update the library. Use custom controls where the defaults get in the way.
 
 ## Phase 2 · Reading and handwriting
 
-Keep Poppler on the server for now. Compare it with PDF.js using range requests in Firefox, Zen and Chromium. Measure time to first readable page, chapter jumps, CPU, peak memory and bytes transferred. Keep Penlift in charge of ink and exports whichever renderer wins.
+The editor renders pages with PDF.js from byte ranges of the note's PDF ([#25](https://github.com/jinrehacek/penlift/pull/25)). In the benchmark, Poppler page images cost the server about 0.75 s of CPU per page and a second per jump on a page nobody had opened, while PDF.js jumped in 0.2 to 0.3 s and fetched a third of the bytes. Poppler stays on the server for thumbnails, text lines and export. Penlift stays in charge of ink and exports.
+
+- [x] Compare Poppler page images with PDF.js range requests in Firefox and Chromium. The harness and demo live in `bench/render/`.
+- [ ] Try PDF.js on the Galaxy Tab and in Zen with the demo. Watch S Pen stalls while pages render.
+- [ ] Make scanned PDFs light to view. Each page of the 41-page test scan is a 300 DPI JPEG of about 5 MB, and PDF.js downloads and decodes each one: jumps took 5 to 11 s and the browser peaked near 1 GB. Try a downscaled viewing copy made at import, keeping the original for export.
 
 ### Samsung Notes write-back
 

@@ -42,7 +42,7 @@ urlpatterns = [
     re_path(NOTE + r"ink$", views.ink),
     re_path(NOTE + r"textbox$", views.textbox),
     re_path(NOTE + r"chapters$", views.chapters),
-    re_path(NOTE + r"bg/(?P<page>[0-9]+)\.png$", views.page_image),
+    re_path(NOTE + r"bg\.pdf$", views.background),
     re_path(NOTE + r"img/(?P<name>[0-9a-f]{16}\.png)$", views.image),
     re_path(NOTE + r"exports/(?P<name>[^/]+\.pdf)$", views.export_file),
     re_path(NOTE + r"(?P<mode>snap|unsnap)$", views.snap),

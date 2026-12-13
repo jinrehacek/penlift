@@ -3,6 +3,7 @@
 import functools
 import json
 import os
+import re
 import tempfile
 import urllib.parse
 import zipfile
@@ -10,15 +11,14 @@ from pathlib import Path
 
 from allauth.socialaccount.models import SocialAccount
 from django.conf import settings as django_settings
-from django.http import FileResponse, HttpResponse, HttpResponseRedirect, JsonResponse
+from django.http import FileResponse, HttpResponse, HttpResponseRedirect, JsonResponse, StreamingHttpResponse
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 
-import cache
 import ink as inkmod
 import snap as snapmod
 from library import ID, MAX_UPLOAD, STORED, BadUpload, QuotaExceeded, safe_name
-from worker import DPIS, MESSAGES, WorkerError
+from worker import MESSAGES, WorkerError
 
 from .middleware import accounts_on
 from .models import Quota
@@ -401,7 +401,7 @@ def ink(request, nid):
 @require_GET
 @with_note
 def get_ink(request, note):
-    meta = {"name": note.name, "sizes": note.sizes, "library": note.library}
+    meta = {"name": note.name, "sizes": note.sizes, "library": note.library, "bg": f"bg.pdf?v={note.bg_version}"}
     return json_response({"meta": meta, "ink": note.ink})
 
 
@@ -435,23 +435,44 @@ def chapters(request, note):
     return json_response(note.chapters)
 
 
+RANGE = re.compile(r"bytes=(\d*)-(\d*)")
+
+
+def _slice(f, left):
+    """Streams `left` bytes from f, then closes it: a range can be most of a 300 MB book."""
+    with f:
+        while left > 0 and (chunk := f.read(min(left, 1 << 20))):
+            left -= len(chunk)
+            yield chunk
+
+
 @require_GET
 @with_note
-def page_image(request, note, page):
-    page = int(page)
-    try:
-        dpi = int(request.GET.get("dpi", DPIS[0]))
-    except ValueError:
-        dpi = -1
-    if not (0 <= page < len(note.sizes) and dpi in DPIS):
-        return not_found()
-    try:
-        f = open(note.page_png(page, dpi), "rb")  # noqa: SIM115
-    except FileNotFoundError:  # purged between the render and the open
-        f = open(note.page_png(page, dpi), "rb")  # noqa: SIM115
-    cache.touch(f.name)
-    response = FileResponse(f, content_type="image/png")
-    del response["Content-Disposition"]
+def background(request, note):
+    """The note's background PDF, which the editor renders with PDF.js. It reads the file in pieces: a request may
+    ask for one byte range and gets 206 with that slice. The URL carries a version, so ranges never mix two files."""
+    f = open(note.bg, "rb")  # noqa: SIM115
+    size = os.fstat(f.fileno()).st_size
+    m = RANGE.fullmatch(request.headers.get("Range", ""))
+    if not m or not (m[1] or m[2]):
+        response = FileResponse(f, content_type="application/pdf")
+        del response["Content-Disposition"]
+        response["Accept-Ranges"] = "bytes"
+        return response
+    if m[1]:
+        start, end = int(m[1]), min(int(m[2]) if m[2] else size - 1, size - 1)
+    else:  # the last N bytes
+        start, end = max(0, size - int(m[2])), size - 1
+    if start >= size or start > end:
+        f.close()
+        response = HttpResponse(status=416)
+        response["Content-Range"] = f"bytes */{size}"
+        return response
+    f.seek(start)
+    response = StreamingHttpResponse(_slice(f, end - start + 1), status=206, content_type="application/pdf")
+    response["Content-Length"] = str(end - start + 1)
+    response["Content-Range"] = f"bytes {start}-{end}/{size}"
+    response["Accept-Ranges"] = "bytes"
     return response
 
 

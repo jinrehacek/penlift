@@ -22,12 +22,10 @@ from pathlib import Path
 from note_images import IMAGE_NAME
 from worker_sandbox import UNAVAILABLE
 
-DPIS = (144, 216, 300, 432, 600, 864)
 TASK = Path(__file__).with_name("worker_task.py").resolve()
 OUTPUTS = {
     "import": ("result.json", "note.ink.json", "note.bg.pdf", "thumb.png"),
     "compose": ("result.json", "note.bg.pdf", "thumb.png"),
-    "page": ("page.png",),
     "sizes": ("result.json",),
     "lines": ("result.json",),
     "chapters": ("result.json",),
@@ -80,12 +78,6 @@ def limit(name, default):
 def _arguments(op, args):
     if not isinstance(args, dict):
         raise WorkerError(400)
-    if op == "page":
-        if type(args.get("page")) is not int or not 0 <= args["page"] < 2**31 or args.get("dpi") not in DPIS:
-            raise WorkerError(400)
-        if type(args["dpi"]) is not int:
-            raise WorkerError(400)
-        return {"page": args["page"], "dpi": args["dpi"]}
     if op == "import":
         if args.get("ext") not in (".pdf", ".sdocx"):
             raise WorkerError(400)
@@ -197,7 +189,7 @@ class LocalWorker:
                     shutil.rmtree(entry.path, ignore_errors=True)
 
     def _run(self, op, note, output, args):
-        programs = {"page": ["pdftocairo"], "import": ["pdftocairo"], "compose": ["pdftocairo"], "lines": ["pdftotext"]}
+        programs = {"import": ["pdftocairo"], "compose": ["pdftocairo"], "lines": ["pdftotext"]}
         poppler = {}
         for name in programs.get(op, ()):
             if not (exe := shutil.which(name)):
