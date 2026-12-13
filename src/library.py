@@ -56,6 +56,13 @@ COMPOSED = "note.bg.pdf"  # the `source` of a note made from other notes: it has
 STORED = ("note.ink.json", "note.ink.json.orig")  # plus the uploaded source.*: what counts against a quota
 
 
+def note_cache(bg, worker=None):
+    """A note's cache folder. A rebuilt background gets a fresh one, not old page images."""
+    st = os.stat(bg)
+    key = hashlib.sha256(f"{os.path.abspath(bg)}|{st.st_mtime_ns}|{st.st_size}".encode()).hexdigest()
+    return (worker.cache if worker else cache_root()) / "notes" / key
+
+
 class Note:
     """One ink file plus its background PDF; caches page images and text lines."""
 
@@ -66,10 +73,7 @@ class Note:
         self.bg = (
             os.path.join(os.path.dirname(path), "note.bg.pdf") if worker else inkmod.background_path(path, self.ink)
         )
-        st = os.stat(self.bg)  # a rebuilt background gets a fresh cache, not old page images
-        key = hashlib.sha256(f"{os.path.abspath(self.bg)}|{st.st_mtime_ns}|{st.st_size}".encode()).hexdigest()
-        cache = worker.cache if worker else cache_root()
-        self.cache = cache / "notes" / key
+        self.cache = note_cache(self.bg, worker)
         self.cache.mkdir(parents=True, exist_ok=True)
         self.export_dir = self.cache / "exports" if worker else Path(path).resolve().parent
         self.images = inkmod.images_dir(path)
@@ -524,6 +528,21 @@ class Library:
                 shutil.move(self.note_dir(nid), dest)
             self.notes.pop(nid, None)
         return True
+
+    def remove_owner(self, user):
+        """Accounts on: deletes a user with their notes, folders and settings, and removes the notes' files and
+        caches at once. Returns how many notes went."""
+        with self.lock, transaction.atomic():
+            nids = list(self.owned_notes(user.pk).values_list("pk", flat=True))
+            caches = []
+            for nid in nids:
+                self.notes.pop(nid, None)
+                with contextlib.suppress(OSError):
+                    caches.append(note_cache(os.path.join(self.note_dir(nid), "note.bg.pdf"), self.worker))
+            user.delete()  # notes, folders, settings, quota, email addresses and Google links go with it
+        for path in [*map(self.note_dir, nids), *caches]:
+            shutil.rmtree(path, ignore_errors=True)
+        return len(nids)
 
     def move_note(self, nid, owner_id, folder_id):
         """Puts a note in one of the owner's folders, or at the top level for None. False if either is not theirs."""

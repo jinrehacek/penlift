@@ -2,14 +2,17 @@
 
 import functools
 import json
+import logging
 import os
 import tempfile
 import urllib.parse
 import zipfile
 from pathlib import Path
 
+from allauth.core import ratelimit
 from allauth.socialaccount.models import SocialAccount
 from django.conf import settings as django_settings
+from django.contrib.auth import get_user_model, logout
 from django.http import FileResponse, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
@@ -24,6 +27,7 @@ from .middleware import accounts_on
 from .models import Quota
 
 WEB_DIR = str(django_settings.WEB_DIR)
+log = logging.getLogger(__name__)
 
 
 def library(request):
@@ -236,6 +240,30 @@ def account_archive(request):
     except Exception:
         stream.close()
         raise
+
+
+@post_api
+@library_only
+def delete_account(request):
+    """Deletes the signed-in user with every note, file, folder and setting. They confirm with their password, or
+    with their email address when they log in with Google only."""
+    user = request.user
+    given = body_json(request)
+    if user.has_usable_password():
+        if not ratelimit.consume(request, action="reauthenticate", user=user):
+            return json_response({"error": "Too many attempts. Wait a few minutes."}, 429)
+        if not user.check_password(str(given.get("password", ""))):
+            return json_response({"error": "Wrong password."}, 400)
+    elif str(given.get("email", "")).strip().lower() != user.email.lower():
+        return json_response({"error": "That isn't your email address."}, 400)
+    admins = get_user_model().objects.filter(is_superuser=True, is_active=True).exclude(pk=user.pk)
+    if user.is_superuser and not admins.exists():  # the server would be left without anyone to run it
+        return json_response({"error": "You are the only admin. Make someone else an admin first."}, 409)
+    pk = user.pk
+    n = library(request).remove_owner(user)
+    logout(request)
+    log.info("deleted account %s with %d notes", pk, n)
+    return json_response({"ok": True})
 
 
 @post_api
