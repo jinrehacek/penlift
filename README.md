@@ -175,12 +175,15 @@ Every pull request runs the same checks in GitHub Actions, plus a dependency aud
 | Shift while drawing a highlight | straight line |
 | Ctrl+Z, Ctrl+Shift+Z | undo, redo |
 | C | chapters sidebar: click to jump, hover a row to export that chapter |
+| Ctrl+F, Enter / Shift+Enter, Esc | find text in the PDF, ignoring case and accents: next / previous hit, close. The list shows each hit in context |
 | 1-8, D | favorite pens in the right-hand dock: use one; D hides the dock; + saves the current pen, right-click removes |
 | color dot | color panel: pen and highlighter presets, colors used in the note, custom picker with hex input |
 | W, F, T, +/-, Ctrl+0 | fit width (edge to edge), fit page, fit text (experimental), zoom steps (pinch near a preset snaps to it) |
 | ←/→, PgUp/PgDn | previous / next page (with a selection, arrows nudge it) |
 | ⠿ grip | drag the toolbar or the favorites dock to any edge; same edge = stacked (the ⇄ button toggles) |
 | Ctrl+S | save `note.ink.json` (the first save keeps `note.ink.json.orig`) |
+
+A note reopens where you stopped reading, separately in each browser.
 
 On a tablet, the first pen stroke switches the device to pen-only. The pen draws; one finger scrolls, two fingers pinch-zoom, and a tap selects with the select tool. Touches while the pen is down or hovering count as a resting palm and are ignored. The pen's eraser end, or its side button held as the pen lands, erases strokes whatever the tool. Settings → "Only the pen draws" switches finger drawing back on for that device.
 

@@ -375,6 +375,22 @@ def test_background_pdf_in_ranges(lib, note):
     assert ranged("pages=1").status == 200
 
 
+def test_find_text(lib, note):
+    status, r = lib.json("GET", f"/n/{note}/find?q=" + urllib.parse.quote("IPSUM  dolor"))
+    assert status == 200 and not r["more"]
+    assert len(r["hits"]) == 80  # 40 lines on each of 2 pages
+    hit = r["hits"][0]
+    assert (hit["page"], hit["before"], hit["match"]) == (0, "lorem", "ipsum dolor")
+    assert hit["after"].startswith("sit amet")
+    [[x0, y0, x1, y1]] = hit["rects"]
+    assert 72 < x0 < x1 < 300 and 70 < y0 < y1 < 100  # PDF points from the top left
+    assert r["hits"][-1]["page"] == 1
+    status, r = lib.json("GET", f"/n/{note}/find?q=e")
+    assert (len(r["hits"]), r["more"]) == (500, True)
+    assert lib.json("GET", f"/n/{note}/find?q=%20")[0] == 400
+    assert lib.json("GET", f"/n/{note}/find?q=" + "x" * 201)[0] == 400
+
+
 def test_snapping(lib, note):
     ink = lib.json("GET", f"/n/{note}/ink")[1]["ink"]
     stroke = {
@@ -526,6 +542,7 @@ def test_note_routes_hide_other_users_notes(start, tmp_path, lib, note):
         ("GET", "/n/{}/textbox", None),
         ("GET", "/n/{}/chapters", None),
         ("GET", "/n/{}/bg.pdf", None),
+        ("GET", "/n/{}/find?q=lorem", None),
         ("GET", "/n/{}/" + export, None),
         ("GET", "/api/notes/{}/thumb.png", None),
         ("POST", "/n/{}/ink", {**ink, "pages": []}),
@@ -664,6 +681,34 @@ def test_single_note_mode(start, tmp_path):
     assert os.path.exists(body["pdf"])
     assert c.json("POST", "/api/upload", b"x")[0] == 404
     assert re.fullmatch(r"/n/local/", r.headers["Location"])
+
+
+def test_concurrent_first_searches_extract_once(start, tmp_path, monkeypatch):
+    """A slow typist sends a search per pause; while the text is still being read, the later ones wait for it."""
+    import find
+    import ink as inkmod
+
+    pdf = str(tmp_path / "one.pdf")
+    make_pdf(pdf, pages=1)
+    c = start(single=inkmod.from_pdf(pdf, str(tmp_path / "one")))
+    runs, real = [], find.extract
+
+    def slow(*args, **kw):
+        runs.append(1)
+        time.sleep(0.5)
+        return real(*args, **kw)
+
+    monkeypatch.setattr(find, "extract", slow)
+    results = []
+    threads = [
+        threading.Thread(target=lambda: results.append(c.json("GET", "/n/local/find?q=lorem"))) for _ in range(3)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(runs) == 1
+    assert [(status, len(r["hits"])) for status, r in results] == [(200, 40)] * 3
 
 
 def test_behind_an_https_proxy(start, tmp_path, monkeypatch):

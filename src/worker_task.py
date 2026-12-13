@@ -144,6 +144,10 @@ def perform(op, note, output, args, poppler, archive_limits):
         import snap
 
         return snap.text_lines(bg, executable=poppler["pdftotext"], output=output / "text.html")
+    if op == "words":
+        import find
+
+        return {"pages": find.extract(bg, output / "words.tsv", executable=poppler["pdftotext"])}
     if op == "sizes":
         import pikepdf
 

@@ -70,10 +70,14 @@ export function keySheet(): Sheet {
             ["First or last page", "Shift+H Shift+L"],
             ["Scroll", "J K"],
             ["Previous or next chapter", "[ ]"],
+            ["Find in text", "Ctrl+F"],
+            ["Next or previous hit", "Enter Shift+Enter or F3"],
           ]
         : [
             ["Previous or next page", "← → or PgUp PgDn"],
             ["Previous or next chapter", "[ ]"],
+            ["Find in text", "Ctrl+F"],
+            ["Next or previous hit", "Enter Shift+Enter or F3"],
           ],
     ],
     [
