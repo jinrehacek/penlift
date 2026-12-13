@@ -2,6 +2,7 @@
 
 import functools
 import json
+import logging
 import os
 import re
 import tempfile
@@ -10,6 +11,7 @@ import urllib.parse
 import zipfile
 from pathlib import Path
 
+from allauth.core import ratelimit
 from allauth.socialaccount.models import SocialAccount
 from django.conf import settings as django_settings
 from django.http import FileResponse, HttpResponse, HttpResponseRedirect, JsonResponse, StreamingHttpResponse
@@ -19,6 +21,7 @@ from django.views.decorators.http import require_GET, require_POST
 import find as findmod
 import ink as inkmod
 import snap as snapmod
+import viewcopy
 from library import ID, MAX_UPLOAD, STORED, BadUpload, QuotaExceeded, safe_name
 from worker import MESSAGES, WorkerError
 
@@ -26,6 +29,7 @@ from .middleware import accounts_on
 from .models import AgentToken, Quota
 
 WEB_DIR = str(django_settings.WEB_DIR)
+log = logging.getLogger(__name__)
 
 
 def library(request):
@@ -241,6 +245,32 @@ def account_archive(request):
 
 
 @post_api
+@library_only
+def delete_account(request):
+    """Deletes the signed-in user with every note, file, folder and setting. They confirm with their password, or
+    with their email address when they log in with Google only."""
+    from django.contrib.auth import get_user_model, logout  # here, not above: keeps this PR clear of others' imports
+
+    user = request.user
+    given = body_json(request)
+    if user.has_usable_password():
+        if not ratelimit.consume(request, action="reauthenticate", user=user):
+            return json_response({"error": "Too many attempts. Wait a few minutes."}, 429)
+        if not user.check_password(str(given.get("password", ""))):
+            return json_response({"error": "Wrong password."}, 400)
+    elif str(given.get("email", "")).strip().lower() != user.email.lower():
+        return json_response({"error": "That isn't your email address."}, 400)
+    admins = get_user_model().objects.filter(is_superuser=True, is_active=True).exclude(pk=user.pk)
+    if user.is_superuser and not admins.exists():  # the server would be left without anyone to run it
+        return json_response({"error": "You are the only admin. Make someone else an admin first."}, 409)
+    pk = user.pk
+    n = library(request).remove_owner(user)
+    logout(request)
+    log.info("deleted account %s with %d notes", pk, n)
+    return json_response({"ok": True})
+
+
+@post_api
 def remember(request):
     """The login form's "keep me logged in" box: a month-long session instead of one that ends with the browser."""
     request.session.set_expiry(django_settings.SESSION_COOKIE_AGE if body_json(request)["remember"] is True else 0)
@@ -403,15 +433,14 @@ def ink(request, nid):
 @require_GET
 @with_note
 def get_ink(request, note):
-    # a scan's lighter viewing copy once it exists; a different path, so ranges of the two files never mix
-    bg = "view.pdf" if note.view() else "bg.pdf"
-    meta = {
-        "name": note.name,
-        "sizes": note.sizes,
-        "library": note.library,
-        "bg": f"{bg}?v={note.bg_version}",
-        "version": note.version,
-    }
+    # a scan's lighter viewing copy once it exists, at the resolution Settings picks (0: always the original). The
+    # URL differs per file, so ranges of two files never mix; the version names the file for offline copies too.
+    dpi = library(request).settings(request.user.pk).get("scanDpi", viewcopy.DPI)
+    if dpi in viewcopy.DPIS and note.view(dpi):
+        bg = f"view.pdf?dpi={dpi}&v={note.bg_version}-{dpi}"
+    else:
+        bg = f"bg.pdf?v={note.bg_version}"
+    meta = {"name": note.name, "sizes": note.sizes, "library": note.library, "bg": bg, "version": note.version}
     return json_response({"meta": meta, "ink": note.ink})
 
 
@@ -482,7 +511,8 @@ def background(request, note):
 @with_note
 def view_pdf(request, note):
     """The lighter viewing copy of a scanned background, in ranges like background()."""
-    path = note.view()
+    dpi = request.GET.get("dpi", str(viewcopy.DPI))
+    path = note.view(int(dpi)) if dpi in {str(d) for d in viewcopy.DPIS} else None
     return _ranged(request, path) if path else not_found()
 
 

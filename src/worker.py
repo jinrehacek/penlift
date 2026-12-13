@@ -97,6 +97,10 @@ def _arguments(op, args):
         if type(args.get("marker")) is not bool:
             raise WorkerError(400)
         return {"page": page, "dpi": dpi, "marker": args["marker"]}
+    if op == "view":
+        if args.get("dpi") not in (150, 200) or type(args["dpi"]) is not int:  # viewcopy.DPIS
+            raise WorkerError(400)
+        return {"dpi": args["dpi"]}
     return {}
 
 

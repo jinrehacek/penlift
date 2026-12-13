@@ -147,7 +147,7 @@ def perform(op, note, output, args, poppler, archive_limits):
     if op == "view":
         import viewcopy
 
-        result = viewcopy.make(bg, output / "view.pdf")
+        result = viewcopy.make(bg, output / "view.pdf", dpi=args["dpi"])
         if not result["kept"]:
             (output / "view.pdf").touch()  # every output must exist; an empty one means no copy
         return result
