@@ -3,6 +3,7 @@
 // so an installed app never has to follow a link that opens in another browser. "Continue with Google" leaves
 // for Google and comes back to /login, which finishes the login or says what went wrong.
 import { $, clearCaches, csrf, formatBytes, logout, type Me, me, UNSAVED_DEFAULT, updateSettings } from "./common";
+import { drop, keptIds, keptUsage } from "./offline";
 
 const API = "/_allauth/browser/v1";
 
@@ -367,6 +368,71 @@ async function privacy(): Promise<void> {
   wireLinks();
 }
 
+interface AgentToken {
+  id: number;
+  name: string;
+  created: string;
+  last_used: string | null;
+}
+
+const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
+
+/** The account page's tokens: list, create (the key shows once) and revoke. */
+async function wireTokens(): Promise<void> {
+  const list = $("#tokens");
+  const msg = $("#tokenmsg");
+  const render = async () => {
+    const r = await fetch("/api/account/tokens");
+    if (!r.ok) return;
+    list.replaceChildren();
+    for (const t of (await r.json()) as AgentToken[]) {
+      const row = document.createElement("div");
+      row.className = "row";
+      const label = document.createElement("span");
+      label.innerHTML = "<b></b> <span class='small'></span>";
+      $("b", label).textContent = t.name;
+      $(".small", label).textContent =
+        `made ${day(t.created)} · ${t.last_used ? `used ${day(t.last_used)}` : "never used"}`;
+      const revoke = document.createElement("button");
+      revoke.className = "link";
+      revoke.type = "button";
+      revoke.textContent = "Revoke";
+      revoke.onclick = async () => {
+        if (!confirm(`Revoke “${t.name}”? Agents using it lose access at once.`)) return;
+        const done = await fetch(`/api/account/tokens/${t.id}/revoke`, {
+          method: "POST",
+          headers: { "X-CSRFToken": csrf() },
+        });
+        msg.textContent = done.ok ? "" : "Couldn't revoke it. Try again.";
+        await render();
+      };
+      row.append(label, revoke);
+      list.append(row);
+    }
+  };
+  const form = $<HTMLFormElement>("#newtoken");
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    msg.textContent = "";
+    const r = await fetch("/api/account/tokens", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
+      body: JSON.stringify({ name: String(new FormData(form).get("name") ?? "") }),
+    }).catch(() => null);
+    const body = r ? ((await r.json().catch(() => ({}))) as { token?: string; error?: string }) : {};
+    if (!r?.ok || !body.token) {
+      msg.textContent = body.error ?? "Couldn't create a token. Try again.";
+      return;
+    }
+    form.reset();
+    const shown = $("#newkey");
+    shown.hidden = false;
+    $("code", shown).textContent = body.token;
+    await render();
+  };
+  await render();
+}
+
 async function account(): Promise<void> {
   document.title = "Account · Penlift";
   const info = await whoAmI();
@@ -400,6 +466,17 @@ async function account(): Promise<void> {
       <button class="primary">${hasPassword ? "Change password" : "Set password"}</button>
       <p id="msg" class="msg"></p>
     </form>
+    <hr>
+    <h2>Agent access</h2>
+    <p class="small">A token lets an AI agent or a script read your notes: list them, see a page with its handwriting, read its printed text and search across notes. It can't change or delete anything. Paste it only into tools you trust.</p>
+    <div id="tokens"></div>
+    <form id="newtoken" class="tokenform">
+      <input name="name" type="text" maxlength="80" placeholder="Name, e.g. Claude on my laptop" aria-label="Token name">
+      <button class="secondary">Create token</button>
+    </form>
+    <div id="newkey" hidden><p class="small">Copy it now. It won't be shown again.</p><code></code></div>
+    <p id="tokenmsg" class="msg error"></p>
+    <hr>
     <div class="actions"><a href="/admin/" id="admin" hidden>Admin</a>
       <span style="flex:1"></span><button class="secondary" id="logout" type="button">Log out</button></div>
     <details id="leave"><summary>Delete account</summary>
@@ -414,6 +491,7 @@ async function account(): Promise<void> {
       <p id="leavemsg" class="msg error"></p>
     </form></details>`);
   wireLinks();
+  void wireTokens();
   $("#email", view).textContent = info.user.email;
   $("#used", view).textContent = `${formatBytes(used)} used`;
   $("#quota", view).textContent = `of ${formatBytes(quota)}`;
@@ -484,6 +562,7 @@ async function settings(): Promise<void> {
     unsaved?: string;
     markerHidesPaper?: boolean;
     writeLike?: string;
+    scanDpi?: number;
     keys?: string;
     clearSides?: boolean;
     clearEnds?: boolean;
@@ -504,6 +583,14 @@ async function settings(): Promise<void> {
       <label class="check"><input type="radio" name="writeLike" value="concepts"> Write like Concepts</label>
       <p class="small indent">Pressure changes the width by at most 12% either way, so lines look even.</p>
       <p class="small indent">Applies to new strokes. Strokes already written, and strokes from Samsung Notes, keep their look.</p>
+      <h2>Scanned PDFs</h2>
+      <label class="check"><input type="radio" name="scanDpi" value="150"> Show a 150 DPI copy</label>
+      <p class="small indent">Opens and turns pages fastest. Small print looks a little soft when you zoom in.</p>
+      <label class="check"><input type="radio" name="scanDpi" value="200"> Show a 200 DPI copy</label>
+      <p class="small indent">Sharper small print, for about one and a half times the download.</p>
+      <label class="check"><input type="radio" name="scanDpi" value="0"> Show the original</label>
+      <p class="small indent">Full resolution. Pages of a big scan can take seconds to appear.</p>
+      <p class="small indent">Applies to notes made from scans. Penlift makes the copy the first time you open the note, so that first visit shows the original. Export and search always use the original.</p>
       <h2>Highlighter</h2>
       <label class="check"><input type="checkbox" name="markerHidesPaper"> Highlights cover the paper's dots and lines</label>
       <p class="small indent">Also in exported PDFs. Off: Samsung's look, the paper shows through.</p>
@@ -518,8 +605,13 @@ async function settings(): Promise<void> {
       <label class="check"><input type="radio" name="keys" value="home"> Home row</label>
       <p class="small indent">Every key within reach of resting hands, and Shift does more of the same. Left hand: tools on Q W E R T, Z undo, X delete. Right hand: H J K L move like the arrow keys, − and = zoom, M fits. Press ? in a note for the full list.</p>
       <p id="msg" class="msg"></p>
-    </form>`);
+    </form>
+    <section id="kept" hidden><h2>On this device</h2>
+      <div class="row"><span id="keptsize" class="small"></span><button class="secondary" id="dropall" type="button">Remove all</button></div>
+      <p class="small">Notes you keep offline from a note's menu open here without a connection. Logging out removes them.</p>
+    </section>`);
   wireLinks();
+  void showKept();
   const form = $<HTMLFormElement>("form", view);
   const radio = form.querySelector<HTMLInputElement>(
     `input[name=unsaved][value="${current.unsaved ?? UNSAVED_DEFAULT}"]`,
@@ -531,15 +623,31 @@ async function settings(): Promise<void> {
     `input[name=writeLike][value="${current.writeLike === "concepts" ? "concepts" : "samsung"}"]`,
     form,
   ).checked = true;
+  const dpi = [150, 200, 0].includes(current.scanDpi ?? 150) ? (current.scanDpi ?? 150) : 150;
+  $<HTMLInputElement>(`input[name=scanDpi][value="${dpi}"]`, form).checked = true;
   $<HTMLInputElement>(`input[name=keys][value="${current.keys === "home" ? "home" : "standard"}"]`, form).checked =
     true;
   form.onsubmit = (e) => e.preventDefault();
   form.onchange = async (e) => {
     const input = e.target as HTMLInputElement;
-    const value = input.type === "checkbox" ? input.checked : input.value;
+    const value =
+      input.type === "checkbox" ? input.checked : input.name === "scanDpi" ? Number(input.value) : input.value;
     message("");
     if (await updateSettings({ [input.name]: value })) message("Saved.", "ok");
     else message("Couldn't save. Check your connection and try again.");
+  };
+}
+
+/** The settings page's "On this device" section: how many notes are kept offline and their size. */
+async function showKept(): Promise<void> {
+  const { notes, bytes } = await keptUsage();
+  const section = document.querySelector<HTMLElement>("#kept");
+  if (!section || !notes) return;
+  section.hidden = false;
+  $("#keptsize", section).textContent = `${notes} note${notes === 1 ? "" : "s"} kept offline · ${formatBytes(bytes)}`;
+  $("#dropall", section).onclick = async () => {
+    for (const id of await keptIds()) await drop(id);
+    section.hidden = true;
   };
 }
 

@@ -31,6 +31,7 @@ import ink as inkmod
 import outline
 import render
 import snap as snapmod
+import viewcopy
 from notes.models import Folder, UserSettings
 from notes.models import Note as NoteRecord
 from worker import Worker, cache_root, images, read_result
@@ -56,6 +57,19 @@ COMPOSED = "note.bg.pdf"  # the `source` of a note made from other notes: it has
 STORED = ("note.ink.json", "note.ink.json.orig")  # plus the uploaded source.*: what counts against a quota
 
 
+_VIEWS: set[str] = set()  # viewing copies being made
+_VIEWS_LOCK = threading.Lock()
+
+
+def _building(path):
+    """True for the one caller that should start making this copy."""
+    with _VIEWS_LOCK:
+        if str(path) in _VIEWS:
+            return False
+        _VIEWS.add(str(path))
+        return True
+
+
 class Note:
     """One ink file plus its background PDF; caches text lines."""
 
@@ -74,6 +88,8 @@ class Note:
         self.cache.mkdir(parents=True, exist_ok=True)
         self.export_dir = self.cache / "exports" if worker else Path(path).resolve().parent
         self.images = inkmod.images_dir(path)
+        self.guard = threading.Lock()  # one save at a time, so the version check and the write go together
+        self._version = None
 
     @cached_property
     def sizes(self):
@@ -103,6 +119,41 @@ class Note:
         with path.open() as f:
             return json.load(f)
 
+    def view(self, dpi=viewcopy.DPI):
+        """The lighter copy of a scanned background the editor shows (see viewcopy.py), at one of viewcopy.DPIS, or
+        None while it is being made, or when it isn't worth making. The first call starts it in the background: the
+        editor opens with the original meanwhile, and the next visit gets the copy."""
+        path, none = self.cache / f"view-{dpi}.pdf", self.cache / f"view-{dpi}.none"
+        if path.exists():
+            with contextlib.suppress(OSError):
+                os.utime(path)  # in use: the cache purge keeps it
+            return path
+        if not none.exists() and _building(path):
+            threading.Thread(target=self._make_view, args=(path, none, dpi), daemon=True).start()
+        return None
+
+    def _make_view(self, path, none, dpi):
+        try:
+            if self.worker:
+                with self.worker.task("view", self.id, dpi=dpi) as output:
+                    kept = read_result(output)["kept"]
+                    if kept:
+                        (output / "view.pdf").replace(path)
+            else:
+                part = path.with_name(f"view.{os.getpid()}.part")
+                kept = viewcopy.make(self.bg, part, dpi=dpi)["kept"]
+                if kept:
+                    part.replace(path)
+        except Exception:  # a failed copy only means the editor keeps the original
+            kept = False
+        try:
+            if not kept:
+                none.touch()
+        except OSError:
+            pass  # the cache went away meanwhile
+        finally:
+            _VIEWS.discard(str(path))
+
     def words(self):
         """The words file for search (see find.py), made on first use."""
         path = self.cache / "words.tsv"
@@ -120,12 +171,35 @@ class Note:
             os.utime(path)  # in use: the cache purge keeps it
         return path
 
-    def save(self, ink):
-        self.ink = ink
-        bak = self.path + ".orig"
-        if not os.path.exists(bak):
-            shutil.copyfile(self.path, bak)  # keep the very first version once
-        inkmod.save(ink, self.path)
+    @property
+    def version(self):
+        """Changes with every save. The editor sends the version its ink came from, so a save from an old copy (one
+        kept for offline reading, or a second device) can't silently overwrite newer ink."""
+        if self._version is None:  # a hash, not the mtime: file times can be coarser than two quick saves
+            with open(self.path, "rb") as f:
+                self._version = hashlib.file_digest(f, "blake2b").hexdigest()[:24]
+        return self._version
+
+    def save(self, ink, expected=None):
+        """Writes the ink and returns the new version; None, writing nothing, if `expected` is given and the ink
+        changed since that version."""
+        with self.guard:
+            if expected is not None and expected != self.version:
+                return None
+            self.ink = ink
+            bak = self.path + ".orig"
+            if not os.path.exists(bak):
+                shutil.copyfile(self.path, bak)  # keep the very first version once
+            inkmod.save(ink, self.path)
+            self._version = None
+            return self.version
+
+    def page_png(self, page, dpi, marker_hides_paper=True):
+        """One page (0-based) with its ink as PNG bytes, rendered by the worker."""
+        if not self.worker:
+            raise ValueError("pages are rendered only in a library")
+        with self.worker.task("page", self.id, page=page, dpi=dpi, marker=bool(marker_hides_paper)) as output:
+            return (output / "page.png").read_bytes()
 
     def export(self, chapter_index=None, marker_hides_paper=True):
         self.export_dir.mkdir(parents=True, exist_ok=True)

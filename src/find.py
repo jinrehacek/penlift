@@ -128,6 +128,25 @@ def index(path, _mtime):
     return out
 
 
+def page_text(path, page):
+    """A page's printed text, one line of the PDF per line; empty for a page without text (a scan, or a blank)."""
+    with lock(path):
+        pages = index(str(path), os.stat(path).st_mtime_ns)
+    p = pages.get(page)
+    if p is None:
+        return ""
+    out, current, words = [], None, []
+    for i, line in enumerate(p.lines):
+        if line != current and words:
+            out.append(" ".join(words))
+            words = []
+        current = line
+        words.append(p.words(i, i + 1))
+    if words:
+        out.append(" ".join(words))
+    return "\n".join(out)
+
+
 def search(path, query):
     """Hits in page order, at most MAX_HITS: {"page", "rects": [[x0, y0, x1, y1], ...], "before", "match", "after"}.
     more is true when the limit cut the list."""

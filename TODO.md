@@ -22,7 +22,7 @@ The editor renders pages with PDF.js from byte ranges of the note's PDF ([#25](h
 
 - [x] Compare Poppler page images with PDF.js range requests in Firefox and Chromium. The harness and demo live in `bench/render/`.
 - [ ] Try PDF.js on the Galaxy Tab and in Zen with the demo. Watch S Pen stalls while pages render.
-- [ ] Make scanned PDFs light to view. Each page of the 41-page test scan is a 300 DPI JPEG of about 5 MB, and PDF.js downloads and decodes each one: jumps took 5 to 11 s and the browser peaked near 1 GB. Try a downscaled viewing copy made at import, keeping the original for export.
+- [x] Make scanned PDFs light to view. The editor reads a copy with the page JPEGs at 150 DPI: on the 41-page test scan, jumps fell from 4.6 to 1.0 s and a session fetched 12.6 MB instead of 140 MB. Export and search keep the original.
 
 ### Samsung Notes write-back
 
@@ -46,7 +46,7 @@ On 2026-12-12 the VIOLET experiment changed 17 green strokes to purple in a 57-s
 
 ## Agents, transcription and math
 
-- [ ] Let an agent list notes, read a page with its handwriting and images, and search across notes without manual screenshots. Respect account ownership.
+- [x] Let an agent list notes, read a page with its handwriting and images, and search across notes without manual screenshots. Respect account ownership. Read-only tokens and the routes in docs/agents.md.
 - [ ] Transcribe handwriting and images to searchable text. Keep a link to the original page and region so readers can check and correct the transcription.
 - [ ] Turn selected handwritten math into a typeset equation on the page. Preview and correct the LaTeX, insert a movable image and keep the original ink recoverable.
 - [ ] Offer inline calculation separately. Writing `2 + 5 =` should suggest `7` beside it. Let the writer accept, correct or dismiss it.
@@ -67,6 +67,6 @@ Keep the 500 MB default for registered users. Track server work in the [multi-us
 - Compare Concepts and Excalidraw stroke and layer formats. Try a small editable drawing before committing to conversion.
 
 - Tabs with independent reading positions and side-by-side documents. Browser tabs cover the immediate need.
-- Offline reading for selected notes after launch. Start with one device and a visible storage budget.
+- Offline reading is in (keep a note from its menu). Next: editing offline with a save queue, and a storage budget per device.
 - Syncthing pickup from a shared export folder, optional external libraries for self-hosters and Concepts interoperability.
 - Contribute reusable decoder or writer improvements upstream when a concrete overlap comes up.

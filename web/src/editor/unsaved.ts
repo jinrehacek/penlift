@@ -96,16 +96,23 @@ addEventListener("visibilitychange", () => {
   }
 });
 
+// back online: save what waited, instead of waiting for the next retry
+addEventListener("online", () => {
+  if (dirty && unsavedPref() === "autosave") scheduleAutosave(0);
+});
+
 addEventListener("beforeunload", (e) => {
   const pref = unsavedPref();
   if (leaving || pref === "discard" || !(dirty || saving)) return;
-  if (pref === "autosave" && dirty && !saving && !lastSaveFailed) {
+  if (pref === "autosave" && dirty && !saving && !lastSaveFailed && navigator.onLine) {
     // A small note fits in a request that outlives the page. Nothing can confirm that it lands, so this is
     // only for a server that took the last save; after a failed save the browser asks. A big note can't be
     // sent now, so only the browser's question can keep it, for the second before the autosave would run.
     const body = JSON.stringify(S.INK);
     if (body.length < KEEPALIVE_MAX) {
-      void fetch("ink", { method: "POST", body, keepalive: true, headers: { "X-CSRFToken": csrf() } });
+      const headers: Record<string, string> = { "X-CSRFToken": csrf() };
+      if (S.META.version) headers["If-Match"] = S.META.version; // a refused save here loses only this last edit
+      void fetch("ink", { method: "POST", body, keepalive: true, headers });
       return;
     }
   }

@@ -5,6 +5,8 @@ import {
   ChevronDown,
   ChevronRight,
   CircleCheck,
+  CloudDownload,
+  CloudOff,
   CloudUpload,
   Copy,
   FileDown,
@@ -32,6 +34,7 @@ import {
 import { type DragEvent, type PointerEvent, useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { formatBytes, logout, type Me, me, registerServiceWorker } from "../common";
+import { drop as dropKept, keep, keptIds, keptUsage, offlineSupported, syncKept } from "../offline";
 import { type Action, Actions, type Entry, endpoint, FolderArt, isNote, move, type Task, TaskDialog } from "./actions";
 import {
   byName,
@@ -158,6 +161,8 @@ function App() {
   const [task, setTask] = useState<Task>();
   const [notice, setNotice] = useState<Notice>();
   const [progress, setProgress] = useState("");
+  const [kept, setKept] = useState<Set<string>>(new Set());
+  const [online, setOnline] = useState(() => navigator.onLine);
   const [dropping, highlight] = useState(false);
   const [box, setBox] = useState<DOMRect>();
   const files = useRef<HTMLInputElement>(null),
@@ -196,6 +201,8 @@ function App() {
         me(),
       ]);
       if (token !== generation.current) return;
+      setKept(await keptIds());
+      if (navigator.onLine) void syncKept(list).then(async () => setKept(await keptIds()));
       setNotes(list);
       setFolders(dirs.sort(byName));
       setAccount(info);
@@ -219,9 +226,44 @@ function App() {
   useEffect(() => {
     void refresh();
     const back = () => go(locationFolder(), false);
+    const up = () => {
+      setOnline(true);
+      void refresh();
+    };
+    const down = () => setOnline(false);
     window.addEventListener("popstate", back);
-    return () => window.removeEventListener("popstate", back);
+    window.addEventListener("online", up);
+    window.addEventListener("offline", down);
+    return () => {
+      window.removeEventListener("popstate", back);
+      window.removeEventListener("online", up);
+      window.removeEventListener("offline", down);
+    };
   }, [refresh, go]);
+  async function keepNote(item: NoteCard) {
+    const what = `Keeping “${item.name}” on this device`;
+    setProgress(`${what}…`);
+    try {
+      const k = await keep(item.id, item.modified, (done, total) =>
+        setProgress(`${what} · ${total ? `${Math.round((100 * done) / total)}%` : formatBytes(done)}`),
+      );
+      const all = await keptUsage();
+      setKept(await keptIds());
+      notify(
+        `“${item.name}” opens without a connection now (${formatBytes(k.bytes)}).` +
+          (all.notes > 1 ? ` ${all.notes} kept notes use ${formatBytes(all.bytes)}.` : ""),
+      );
+    } catch {
+      notify(`Couldn’t keep “${item.name}” on this device. Check the connection and try again.`, true);
+    } finally {
+      setProgress("");
+    }
+  }
+  async function unkeep(item: NoteCard) {
+    await dropKept(item.id);
+    setKept(await keptIds());
+    notify(`Removed the offline copy of “${item.name}”.`);
+  }
   function setSort(value: string) {
     if (!(value in SORTS)) return;
     setSortState(value as Sort);
@@ -443,6 +485,12 @@ function App() {
         icon: SquareArrowOutUpRight,
         run: () => window.open(href, "_blank", "noopener"),
       });
+    if (note && offlineSupported())
+      open.push(
+        kept.has(item.id)
+          ? { label: "Remove offline copy", icon: CloudOff, run: () => void unkeep(item) }
+          : { label: "Keep offline", icon: CloudDownload, run: () => void keepNote(item) },
+      );
     open.push({ label: checked ? "Deselect" : "Select", icon: CircleCheck, run: () => toggle(item.id) });
     const make: Action[] = [];
     if (note) {
@@ -537,6 +585,7 @@ function App() {
                 {term && note ? `${pathTo(folders, item.folder).at(-1)?.name ?? "Library"} · ` : ""}
                 {detail}
                 {note && item.strokes ? ` · ${item.strokes} strokes` : ""}
+                {note && kept.has(item.id) ? " · offline" : ""}
               </small>
             </div>
             {note && (
@@ -732,6 +781,12 @@ function App() {
               </button>
             </div>
           </div>
+        )}
+        {!online && (
+          <p className="muted mt-4 flex items-center gap-2">
+            <CloudOff size={16} aria-hidden="true" />
+            Offline. Showing the notes kept on this device; changes need a connection.
+          </p>
         )}
         {!ready && !notice && <p className="muted mt-8">Loading…</p>}
         {subfolders.length > 0 && (

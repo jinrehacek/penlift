@@ -187,7 +187,7 @@ def test_quota(accounts, tmp_path):
     nid = c.json("GET", "/api/notes")[1][0]["id"]
     ink = c.json("GET", f"/n/{nid}/ink")[1]["ink"]
     ink["pages"][0]["strokes"].append({"tool": "pen", "color": "#000", "width": 5, "pts": [[1, 2, 0.5]] * 500})
-    assert c.json("POST", f"/n/{nid}/ink", ink) == (200, {"saved": True})
+    assert c.json("POST", f"/n/{nid}/ink", ink)[1]["saved"] is True
 
 
 def test_admin_takes_over_single_user_notes(start_both, tmp_path):
@@ -249,6 +249,51 @@ def test_admin_takes_over_single_user_notes(start_both, tmp_path):
         Folder.objects.filter(owner=admin).delete()
         admin.delete()
         Instance.objects.filter(pk=1).update(notes_adopted=False)
+
+
+def test_agent_tokens_read_notes_and_nothing_else(accounts, tmp_path):
+    from test_server import Client
+
+    alice, bob = accounts(), accounts()
+    sign_up(alice)
+    sign_up(bob)
+    nid = upload(alice, tmp_path)[1]["id"]
+    theirs = upload(bob, tmp_path)[1]["id"]
+    status, made = alice.json("POST", "/api/account/tokens", {"name": "Claude"})
+    assert status == 200 and made["name"] == "Claude" and made["token"].startswith("pl_")
+    listed = alice.json("GET", "/api/account/tokens")[1]
+    assert [t["name"] for t in listed] == ["Claude"] and "token" not in listed[0]  # the key is shown once
+
+    agent = Client(alice.port)  # no session: only the token
+    auth = {"Authorization": f"Bearer {made['token']}"}
+    status, notes = agent.json("GET", "/api/agent/notes", headers=auth)
+    assert status == 200 and [(n["id"], n["name"], n["pages"]) for n in notes] == [(nid, "Lecture", 1)]
+    status, note = agent.json("GET", f"/api/agent/notes/{nid}", headers=auth)
+    assert (status, note["pages"], note["chapters"][0]["page"]) == (200, 1, 1)
+    r = agent.get(f"/api/agent/notes/{nid}/pages/1.png?dpi=72", headers=auth)
+    assert (r.status, r.headers["Content-Type"], r.data[:8]) == (200, "image/png", b"\x89PNG\r\n\x1a\n")
+    width = int.from_bytes(r.data[16:20], "big")
+    assert abs(width - 595) <= 1  # an A4 page at 72 dpi
+    r = agent.get(f"/api/agent/notes/{nid}/pages/1.txt", headers=auth)
+    assert r.status == 200 and r.data.decode().splitlines()[0].startswith("lorem ipsum dolor")
+    assert agent.get(f"/api/agent/notes/{nid}/pages/2.png", headers=auth).status == 404
+    status, found = agent.json("GET", "/api/agent/search?q=consectetur", headers=auth)
+    assert status == 200 and found["skipped"] == [] and found["searched"] == 1
+    assert len(found["hits"]) == 40 and found["hits"][0]["note"] == nid and found["hits"][0]["page"] == 1
+
+    # the token opens nothing else, and nobody else's notes
+    for path in ("/api/notes", "/api/account/archive", "/api/account/tokens", f"/n/{nid}/ink", "/admin/"):
+        assert agent.get(path, headers=auth).status in (302, 401), path
+    assert agent.get(f"/api/agent/notes/{theirs}", headers=auth).status == 404
+    assert agent.get(f"/api/agent/notes/{theirs}/pages/1.png", headers=auth).status == 404
+    assert agent.request("POST", "/api/agent/notes", b"{}", auth).status != 200
+    assert agent.get("/api/agent/notes", headers={"Authorization": "Bearer pl_forged"}).status == 401
+    assert agent.get("/api/agent/notes").status == 401
+
+    # revoking ends it
+    assert alice.json("POST", f"/api/account/tokens/{made['id']}/revoke") == (200, {"ok": True})
+    assert agent.get("/api/agent/notes", headers=auth).status == 401
+    assert bob.json("POST", f"/api/account/tokens/{made['id']}/revoke")[0] == 404
 
 
 def test_admin_uses_the_login_page(accounts):
@@ -329,6 +374,8 @@ def test_accounts_off_hides_account_routes(start_both, tmp_path):
     assert c.post("/api/account/delete", b"{}").status == 404
     r = c.get("/settings")  # settings belong to the implicit user then
     assert (r.status, r.headers["Content-Type"]) == (200, "text/html; charset=utf-8")
+    assert c.get("/api/account/tokens").status == 404  # no tokens: the LAN password covers agents too
+    assert c.json("GET", "/api/agent/notes") == (200, [])
 
 
 @pytest.fixture
