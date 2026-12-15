@@ -198,6 +198,8 @@ Every pull request runs the same checks in GitHub Actions, plus a dependency aud
 
 A note reopens where you stopped reading, separately in each browser.
 
+Settings → "Two pages side by side" pairs pages like a printed book, with page 1 alone and then 2 and 3, so a textbook's even pages sit on the left. Each browser remembers the choice per note. Arrow keys then turn a pair at a time. A window too narrow for two readable pages, such as a phone or an upright tablet, shows one page until it gets wider.
+
 On a tablet, the first pen stroke switches the device to pen-only. The pen draws; one finger scrolls, two fingers pinch-zoom, and a tap selects with the select tool. Touches while the pen is down or hovering count as a resting palm and are ignored. The pen's eraser end, or its side button held as the pen lands, erases strokes whatever the tool. Settings → "Only the pen draws" switches finger drawing back on for that device.
 
 The magnet button sets text snap. **Straight lines** snaps highlights that cover a single text line, including ones you draw afterwards. **Smart** (experimental) also turns scribbles into textbook-style highlights: a band per line over a paragraph, one box around a display formula. **Off** restores every highlight as drawn. The setting is saved with the note; favorite pens are saved for all notes.

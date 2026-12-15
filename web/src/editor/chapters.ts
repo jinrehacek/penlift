@@ -7,8 +7,8 @@ import { bbox } from "./geometry";
 import { isLoaded, SUMMARY } from "./inkload";
 import { layoutPanels, OCC } from "./panels";
 import { dirty, pages, S, status } from "./state";
+import { readingAt, reveal, turnTarget } from "./twopage";
 import type { Chapter } from "./types";
-import { anchorAt } from "./zoom";
 
 // ---------- chapters sidebar ----------
 export let CH: Chapter[] = [];
@@ -70,27 +70,31 @@ export function tocCounts() {
     }
   });
 }
-// previous / next page: snap the page top just under the panels
+// previous / next page: snap the page top just under the panels; two pages side by side turn together
 export function goPage(dir: number) {
-  const a = anchorAt(innerWidth / 2, OCC.top + 30),
+  const a = readingAt(OCC.top + 30),
     i = pages.indexOf(a.pg);
   const r = a.pg.div.getBoundingClientRect();
   // if the current page's top is above the view, "previous" first returns to its top
-  const target = dir < 0 && r.top < OCC.top - 4 ? i : Math.max(0, Math.min(pages.length - 1, i + dir));
-  const t = pages[target].div.getBoundingClientRect();
-  scrollBy(0, t.top - OCC.top - 4);
+  const target = dir < 0 && r.top < OCC.top - 4 ? i : turnTarget(i, dir);
+  reveal(pages[target], 0, OCC.top + 4);
 }
 export function goToPage(i: number) {
-  const t = pages[Math.max(0, Math.min(pages.length - 1, i))].div.getBoundingClientRect();
-  scrollBy(0, t.top - OCC.top - 4);
+  reveal(pages[Math.max(0, Math.min(pages.length - 1, i))], 0, OCC.top + 4);
 }
+// The chapter last jumped to, while the view stays where the jump left it. Beside another page, a heading at the
+// top of the view can sit on the right page, which the reading line doesn't count as reached.
+let jumped: { k: number; x: number; y: number } | null = null;
 function goTo(c: Chapter) {
-  const r = pages[c.page].div.getBoundingClientRect();
-  scrollBy(0, r.top + (c.y || 0) * r.height - OCC.top - 16);
+  reveal(pages[c.page], c.y || 0, OCC.top + 16);
+  jumped = { k: CH.indexOf(c), x: scrollX, y: scrollY };
 }
+const stillJumped = () => (jumped && jumped.x === scrollX && jumped.y === scrollY ? jumped.k : null);
 /** The chapter the reader is in: the last heading above a line near the top of the view. */
 function currentChapter() {
-  const a = anchorAt(innerWidth / 2, OCC.top + 30),
+  const k = stillJumped();
+  if (k !== null) return k;
+  const a = readingAt(OCC.top + 30),
     at = pages.indexOf(a.pg) + a.fy;
   let cur = -1;
   CH.forEach((c, i) => {
@@ -106,10 +110,11 @@ export function goChapter(dir: number) {
 }
 export function tocCurrent() {
   if (!CH.length) return;
-  const a = anchorAt(innerWidth / 2, 90),
-    at = pages.indexOf(a.pg) + a.fy;
-  let cur: Chapter | null = null;
-  for (const c of CH) if (c.page + (c.y || 0) <= at + 0.001) cur = c;
+  const a = readingAt(90),
+    at = pages.indexOf(a.pg) + a.fy,
+    k = stillJumped();
+  let cur: Chapter | null = k === null ? null : CH[k];
+  if (k === null) for (const c of CH) if (c.page + (c.y || 0) <= at + 0.001) cur = c;
   for (const c of CH) c.row!.classList.toggle("cur", c === cur);
   if (cur && document.body.classList.contains("toc-open")) cur.row!.scrollIntoView({ block: "nearest" });
 }

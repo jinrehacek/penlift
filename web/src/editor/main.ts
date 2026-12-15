@@ -30,22 +30,13 @@ import { loadFailed, loadingName } from "./loading";
 import { bindPanels, layoutPanels, OCC, toggleFocus } from "./panels";
 import { blankCanvas, dropBackground, openBackground } from "./pdf";
 import { liveInit, RAW, renderInk } from "./render";
+import { sideOf } from "./spread";
 import { el, pages, S, status, width } from "./state";
 import { addFav, applyMarkerLook, FAVS, loadSettings, markFav, openSettingsMenu, setTool, tool, useFav } from "./tools";
+import { applySpread, readingAt, reveal } from "./twopage";
 import type { FitMode, Tool } from "./types";
 import { guardLink } from "./unsaved";
-import {
-  anchorAt,
-  loadTextbox,
-  onPinch,
-  openZoomMenu,
-  setZoom,
-  sharpen,
-  zoom,
-  zoomMode,
-  zoomStep,
-  zoomTo,
-} from "./zoom";
+import { loadTextbox, onPinch, openZoomMenu, setZoom, sharpen, zoom, zoomMode, zoomStep, zoomTo } from "./zoom";
 
 async function init() {
   await openInk();
@@ -109,7 +100,7 @@ async function init() {
   S.META.sizes.forEach((b, i) => {
     const h = (S.PW * (b[3] - b[1])) / (b[2] - b[0]);
     const div = document.createElement("div");
-    div.className = "page";
+    div.className = sideOf(i) ? "page right" : "page"; // its column when two pages sit side by side
     div.style.aspectRatio = `${b[2] - b[0]} / ${b[3] - b[1]}`;
     div.id = "p" + (i + 1);
     if (S.INK.pages[i] && S.INK.pages[i].paper) div.style.background = S.INK.pages[i].paper; // paper notes: under the highlights
@@ -152,8 +143,7 @@ async function init() {
   $("#pagecount").textContent = "/ " + pages.length;
   jump.onchange = () => {
     const n = Math.max(1, Math.min(pages.length, parseInt(jump.value, 10) || 1));
-    const r = pages[n - 1].div.getBoundingClientRect();
-    scrollBy(0, r.top - 70);
+    reveal(pages[n - 1], 0, 70);
     jump.blur();
   };
   jump.onkeydown = (e) => {
@@ -168,6 +158,7 @@ async function init() {
   buildSwatches();
   setTool("select");
   setZoom(zoom);
+  applySpread(); // before resume(): the saved place is found in the layout the note opens with
   status(
     document.body.classList.contains("focus")
       ? "focus mode · point at the edge for the toolbar, Shift+D brings it back"
@@ -195,8 +186,7 @@ async function init() {
       ticking = true;
       requestAnimationFrame(() => {
         ticking = false;
-        if (document.activeElement !== jump)
-          jump.value = String(pages.indexOf(anchorAt(innerWidth / 2, innerHeight / 3).pg) + 1);
+        if (document.activeElement !== jump) jump.value = String(pages.indexOf(readingAt(innerHeight / 3).pg) + 1);
         tocCurrent();
       });
       clearTimeout(keepTimer);
@@ -211,7 +201,7 @@ let keepTimer = 0;
 const placeKey = () => "pos:" + location.pathname;
 function keepPlace() {
   if (!pages.length) return;
-  const a = anchorAt(innerWidth / 2, OCC.top + 4);
+  const a = readingAt(OCC.top + 4);
   try {
     localStorage.setItem(placeKey(), JSON.stringify({ page: pages.indexOf(a.pg), fy: Math.max(0, a.fy) }));
   } catch {}
@@ -223,8 +213,7 @@ function resume() {
   } catch {}
   if (!at || !(at.page > 0 || at.fy > 0)) return pages[0];
   const pg = pages[Math.max(0, Math.min(pages.length - 1, at.page | 0))];
-  const r = pg.div.getBoundingClientRect();
-  scrollBy(0, r.top + Math.min(1, at.fy) * r.height - OCC.top - 4);
+  reveal(pg, Math.min(1, at.fy), OCC.top + 4);
   return pg;
 }
 // the width slider's change handler; typing a width in #wval calls it with the number
@@ -272,9 +261,6 @@ $("#zlabel").onclick = (e) => {
 };
 addEventListener("click", (e) => {
   if (!(e.target as Element).closest("#zmenu")) $("#zmenu").classList.remove("open");
-});
-addEventListener("resize", () => {
-  if (zoomMode) zoomTo(zoomMode);
 });
 $("#save").onclick = () => void saveExplicit();
 $("#snap").onclick = openSnapMenu;

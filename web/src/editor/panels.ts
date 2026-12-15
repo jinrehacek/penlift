@@ -1,10 +1,10 @@
 // biome-ignore-all lint/style/noNonNullAssertion: values the inline script also took as present: set by init(), or checked by the caller
 // biome-ignore-all lint/style/useTemplate: code moved as is from editor.html
 import { $ } from "../common";
-import { pages } from "./state";
 import { clearEnds, clearSides, LAYOUT, saveLayout } from "./tools";
+import { applySpread, placeNow } from "./twopage";
 import type { Edge, Layout } from "./types";
-import { zoomMode, zoomTo } from "./zoom";
+import { holdAt, zoomMode, zoomTo } from "./zoom";
 
 // ---------- dockable panels: toolbar and favorites dock snap to any edge ----------
 const EDGES: Edge[] = ["top", "bottom", "left", "right"];
@@ -57,7 +57,8 @@ export function layoutPanels() {
   const stacked = LAYOUT.dock === LAYOUT.bar;
   place(bar, LAYOUT.bar, 0);
   place(dock, LAYOUT.dock, stacked ? thick(bar, LAYOUT.bar) + 8 : 0);
-  // keep pages, chapters sidebar and toast clear of the panels
+  // keep pages, chapters sidebar and toast clear of the panels, and the reader's place where it is
+  const hold = placeNow();
   OCC = { top: 0, bottom: 0, left: 0, right: 0 };
   const occ = OCC;
   if (showBar) occ[LAYOUT.bar] += thick(bar, LAYOUT.bar) + 10;
@@ -99,7 +100,10 @@ export function layoutPanels() {
   $("#status").style.right = 14 + occ.right + "px";
   $("#find").style.top = 10 + occ.top + "px"; // clear of a top toolbar
   $("#find").style.right = 10 + occ.right + "px";
-  if (zoomMode && pages.length) zoomTo(zoomMode); // fit modes follow the free space
+  // two pages need the room the panels leave; fit modes follow the free space
+  if (applySpread(hold) || !hold) return;
+  if (zoomMode) zoomTo(zoomMode, hold);
+  else holdAt(hold);
 }
 // ---------- focus mode: toolbar and dock hide, and come back while the pointer is at their edge ----------
 const ZONE = 14; // px of the edge that brings the panels back
