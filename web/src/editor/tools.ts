@@ -5,6 +5,7 @@ import { offlineHere, toggleKept } from "./keep";
 import { labelToolKeys } from "./keys";
 import { layoutPanels, placePop, toggleFocus } from "./panels";
 import { pages, status, width } from "./state";
+import { spreadMenuItem } from "./twopage";
 import type { Fav, Layout, Page, Settings, Tool } from "./types";
 import { leave } from "./unsaved";
 
@@ -178,6 +179,7 @@ export const openSettingsMenu = (e: MouseEvent) => {
     status(penOnly() ? "only the pen draws; fingers scroll and zoom" : "fingers draw with the drawing tools");
   };
   m.appendChild(f);
+  m.appendChild(spreadMenuItem(() => m.classList.remove("open")));
   const fm = document.createElement("button");
   fm.innerHTML = "<span>Focus mode</span><kbd>Shift+D</kbd>";
   fm.title = "Hides the toolbar and the favorites dock; point at or tap their edge to bring them back";

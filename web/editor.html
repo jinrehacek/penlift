@@ -211,6 +211,16 @@ body.fitw #pages { padding-left: var(--fit-l, 0) !important; padding-right: var(
 body.fitw .page .num { display: none; }
 body.fitw .page, body.fitp .page { margin-bottom: 4px; box-shadow: none; }
 .page .num { position: absolute; left: -40px; top: 0; color: var(--muted); font-size: 12px; width: 36px; text-align: right; }
+/* two pages side by side (see spread.ts): each page in its column, a row as tall as its taller page */
+#pages { --gap: 14px; }
+body.fitw #pages, body.fitp #pages { --gap: 4px; }
+body.spread #pages { display: grid; grid-template-columns: repeat(2, var(--pw, 900px)); justify-content: center;
+  align-items: start; gap: var(--gap); }
+/* min-height: a grid item's least height is its content's, and an off-screen page's (content-visibility) is the
+   size it last had, which would hold its old height across a zoom */
+body.spread .page { margin: 0; grid-column: 1; min-height: 0; }
+body.spread .page.right { grid-column: 2; }
+body.spread .page.right .num { left: auto; right: -40px; text-align: left; }
 .page svg.under { pointer-events: none; }
 .page svg image { pointer-events: none; }  /* hits are found by position; no native image drag */  /* highlights sit under the transparent text image: no blending needed */
 #live { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 5; }

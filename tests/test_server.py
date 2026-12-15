@@ -1141,3 +1141,221 @@ def test_editor_resumes_with_only_nearby_ink(lib, tmp_path):
                 tab.wait_for_function("document.querySelectorAll('#p10 .ink path').length === 2")
             tab.close()
         browser.close()
+
+
+LANDSCAPE = (842, 595)
+
+
+def make_book(path, pages, wide=(), needle=None, chapters=()):
+    """A text PDF with the pages in `wide` landscape, "needle" written on page `needle`, and bookmarks at
+    (title, page, y) with y as a fraction from the top of the page."""
+    surface = cairo.PDFSurface(path, 595, 842)
+    ctx = cairo.Context(surface)
+    ctx.select_font_face("Sans")
+    ctx.set_font_size(11)
+    for i in range(pages):
+        w, h = LANDSCAPE if i in wide else (595, 842)
+        surface.set_size(w, h)
+        for row in range(30):
+            ctx.move_to(72, 90 + row * 16)
+            ctx.show_text("needle in the text" if i == needle and row == 10 else f"page {i + 1} line {row}")
+        surface.show_page()
+    surface.finish()
+    with pikepdf.open(path, allow_overwriting_input=True) as pdf:
+        with pdf.open_outline() as outline:
+            for title, page, y in chapters:
+                h = float(pdf.pages[page].mediabox[3])
+                outline.root.append(pikepdf.OutlineItem(title, page, "XYZ", top=h * (1 - y)))
+        pdf.save(path)
+
+
+def upload_book(client, tmp_path, name, pages, **kw):
+    pdf = tmp_path / f"{name}.pdf"
+    make_book(str(pdf), pages, **kw)
+    r = client.post("/api/upload", pdf.read_bytes(), headers={"X-Filename": f"{name}.pdf"})
+    assert r.status == 200, r.data
+    return json.loads(r.data)["id"]
+
+
+def open_two_pages(browser, port, base, page, viewport=(1400, 900)):
+    """A tab on the note with two pages side by side switched on and the reading place at `page` (from 0)."""
+    tab = browser.new_page(viewport={"width": viewport[0], "height": viewport[1]}, color_scheme="dark")
+    tab.set_default_timeout(8000)
+    requests = []
+    tab.on("request", lambda r: requests.append(r.url.split(base)[-1]) if base in r.url else None)
+    tab.add_init_script(
+        'localStorage.setItem("spread:" + location.pathname, "1");'
+        f'localStorage.setItem("pos:" + location.pathname, JSON.stringify({{page:{page},fy:0.1}}))'
+    )
+    tab.goto(f"http://127.0.0.1:{port}{base}")
+    return tab, requests
+
+
+def boxes(tab, *nums):
+    return [tab.locator(f"#p{n}").bounding_box() for n in nums]
+
+
+def at_top(tab, num):
+    """Page `num` (from 1) holds the reading line, a little below the toolbar."""
+    box = tab.locator(f"#p{num}").bounding_box()
+    return box["y"] <= 200 < box["y"] + box["height"]
+
+
+def test_two_pages_open_lazily_save_one_page_and_work_offline(lib, tmp_path):
+    """Requires the frontend build, Playwright and its Chromium browser."""
+    playwright = pytest.importorskip("playwright.sync_api")
+    nid = upload_book(lib, tmp_path, "Book", 41, wide={6})
+    base = f"/n/{nid}/"
+    ink = lib.json("GET", base + "ink")[1]["ink"]
+    for i, page in enumerate(ink["pages"]):
+        page["strokes"] = [
+            {"id": f"s{i}", "tool": "pen", "color": "#001176", "width": 6, "alpha": 1, "pts": [[1, 2, 1], [3, 4, 1]]}
+        ]
+    assert lib.post(base + "ink", ink).status == 200
+    with playwright.sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        for start in (0, 20, 40):
+            tab, requests = open_two_pages(browser, lib.port, base, start)
+            tab.wait_for_selector(f"#p{start + 1} .ink path", state="attached")
+            tab.wait_for_load_state("networkidle")
+            assert tab.evaluate("document.body.classList.contains('spread')")
+            assert tab.locator("#zlabel").text_content() == "Fit page"  # 100% would cut the pair off
+            assert at_top(tab, start + 1)
+            loaded = [int(url.split("=")[1]) for url in requests if url.startswith("ink/pages?")]
+            assert loaded[0] == start and "ink" not in requests
+            assert len(set(loaded)) == len(loaded) and all(abs(i - start) <= 6 for i in loaded)
+            assert tab.locator(".ink path").count() == len(loaded)
+            # page 1 alone on the right like a cover, then 2 and 3 side by side; 41 pages end on a full pair
+            p1, p2, p3, p40, p41 = boxes(tab, 1, 2, 3, 40, 41)
+            assert p2["y"] == p3["y"] and p2["x"] < p3["x"] and p1["x"] == p3["x"] and p1["y"] < p2["y"]
+            assert p40["y"] == p41["y"] and p40["x"] < p41["x"]
+            # a landscape page beside a portrait one: as wide, less tall, its own shape, tops in line
+            p6, p7 = boxes(tab, 6, 7)
+            assert p6["y"] == p7["y"] and p6["width"] == p7["width"] and p7["height"] < p6["height"]
+            assert p7["width"] / p7["height"] == pytest.approx(842 / 595, rel=0.01)
+            if start == 40:
+                tab.locator("#setbtn").click()
+                tab.get_by_text("Keep offline", exact=True).click()
+                tab.wait_for_function("document.querySelector('#status').textContent.includes('opens without')")
+                tab.locator("#jump").fill("21")
+                tab.locator("#jump").press("Enter")
+                tab.wait_for_selector("#p21 .ink path", state="attached")
+                right, left = boxes(tab, 21, 20)
+                assert right["x"] > left["x"] and right["y"] == left["y"]  # page 21 is a right-hand page
+                tab.locator('[data-tool="pen"]').click()
+                tab.mouse.click(right["x"] + right["width"] / 2, right["y"] + right["height"] / 4)
+                with tab.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/ink/pages")) as save:
+                    tab.keyboard.press("Control+s")
+                assert save.value.ok and list(save.value.request.post_data_json["pages"]) == ["20"]
+                pages = lib.json("GET", base + "ink")[1]["ink"]["pages"]
+                assert pages[:20] == ink["pages"][:20] and pages[21:] == ink["pages"][21:]
+                drawn = pages[20]["strokes"][1]["pts"][0]
+                page_w = ink["page_w"]
+                assert drawn[0] == pytest.approx(page_w / 2, abs=2)
+                assert drawn[1] == pytest.approx(page_w * 842 / 595 / 4, abs=2)
+                tab.wait_for_function("document.querySelector('#status').textContent === 'saved'")
+                tab.context.set_offline(True)
+                tab.reload()  # the init script puts the reading place back on page 41
+                tab.wait_for_selector("#p41 .ink path", state="attached")
+                assert tab.evaluate("document.body.classList.contains('spread')") and at_top(tab, 41)
+                tab.locator("#jump").fill("21")
+                tab.locator("#jump").press("Enter")
+                tab.wait_for_function("document.querySelectorAll('#p21 .ink path').length === 2")
+            tab.close()
+        browser.close()
+
+
+def test_two_pages_turn_jump_and_switch_back(lib, tmp_path):
+    """Requires the frontend build, Playwright and its Chromium browser."""
+    playwright = pytest.importorskip("playwright.sync_api")
+    chapters = [("Start", 0, 0), ("Left", 19, 0), ("Right half", 20, 0.5), ("Next", 21, 0)]
+    nid = upload_book(lib, tmp_path, "Turns", 40, needle=30, chapters=chapters)
+    base = f"/n/{nid}/"
+    cur = "document.querySelector('#toc .row.cur .t')?.textContent"
+    with playwright.sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        tab, _ = open_two_pages(browser, lib.port, base, 0)
+        tab.wait_for_selector("#p1 canvas.bg[width]:not([width='0'])", state="attached")
+        tab.wait_for_function("document.querySelector('#toc .row')")
+        # a pinch on a right-hand page keeps the point under the fingers, while it scales and once it lands
+        point = """(at) => {
+          const r = document.getElementById('p1').getBoundingClientRect();
+          const x = r.left + 0.4 * r.width, y = r.top + 0.3 * r.height;
+          return at ? [x - at[0], y - at[1]] : [x, y];
+        }"""
+        at = tab.evaluate(point, None)
+        during = tab.evaluate(
+            f"""(at) => {{
+              window.dispatchEvent(new WheelEvent('wheel', {{ctrlKey: true, deltaY: -40, clientX: at[0], clientY: at[1],
+                bubbles: true, cancelable: true}}));
+              return ({point})(at);
+            }}""",
+            at,
+        )
+        tab.wait_for_function("!document.getElementById('pages').classList.contains('pinching')")
+        after = tab.evaluate(point, at)
+        assert all(abs(d) < 2 for d in during + after), (during, after)
+        assert tab.locator("#zlabel").text_content() == "100%"  # 1.49 times fit page lands within 6% of 100%
+        tab.locator("#zlabel").click()
+        tab.locator("#zmenu button", has_text="Fit page").click()
+        # an even count ends with the last page alone on the left
+        p38, p39, p40 = boxes(tab, 38, 39, 40)
+        assert p38["y"] == p39["y"] and p40["y"] > p39["y"] and p40["x"] == p38["x"]
+        # a page turn moves a whole pair
+        for page in (2, 4):
+            tab.keyboard.press("ArrowRight")
+            tab.wait_for_function(f"document.getElementById('jump').value === '{page}'")
+            assert at_top(tab, page)
+        tab.keyboard.press("ArrowLeft")
+        tab.wait_for_function("document.getElementById('jump').value === '2'")
+        # chapters: a heading halfway down a right-hand page is reached, and the next one after it
+        for title, num in (("Left", 20), ("Right half", 21), ("Next", 22)):
+            tab.keyboard.press("]")
+            tab.wait_for_function(f"{cur} === {json.dumps(title)}")
+            assert at_top(tab, num)
+        tab.keyboard.press("[")
+        tab.wait_for_function(f"{cur} === 'Right half'")
+        # zoomed in past the pair: jumps and search hits bring the right-hand page into view sideways
+        tab.locator("#zlabel").click()
+        tab.locator("#zmenu button", has_text="300%").click()
+        width = tab.viewport_size["width"]
+        for jump in ("31", "30", "31"):
+            tab.locator("#jump").fill(jump)
+            tab.locator("#jump").press("Enter")
+            box = tab.locator(f"#p{jump}").bounding_box()
+            assert box["x"] < width / 2 < box["x"] + box["width"] and at_top(tab, int(jump))
+        tab.locator("#jump").fill("1")
+        tab.locator("#jump").press("Enter")
+        tab.keyboard.press("Control+f")
+        tab.locator("#findq").fill("needle")
+        tab.wait_for_function("document.getElementById('findcount').textContent === '1 / 1'")
+        hit = tab.locator("#p31 g.find rect").bounding_box()
+        assert hit["x"] >= 0 and hit["x"] + hit["width"] <= width and 0 <= hit["y"] <= tab.viewport_size["height"]
+        tab.keyboard.press("Escape")
+        # back to one page at a time, on the same page, at the zoom the pair opened with
+        tab.locator("#zlabel").click()
+        tab.locator("#zmenu button", has_text="Fit page").click()
+        tab.locator("#jump").fill("27")  # the right-hand page of 26 and 27: the pair is read from 26
+        tab.locator("#jump").press("Enter")
+        tab.wait_for_function("document.getElementById('jump').value === '26'")  # updated a frame after the scroll
+        assert at_top(tab, 27)
+        tab.locator("#setbtn").click()
+        tab.locator("#zmenu button", has_text="Two pages side by side").click()
+        assert not tab.evaluate("document.body.classList.contains('spread')")
+        assert tab.evaluate("localStorage.getItem('spread:' + location.pathname)") is None
+        assert at_top(tab, 26) and tab.locator("#zlabel").text_content() == "100%"
+        p26, p27 = boxes(tab, 26, 27)
+        assert p27["y"] > p26["y"] + p26["height"] and p26["x"] == p27["x"]
+        tab.close()
+
+        # a phone keeps the setting but shows one page; a wider window brings the pair back at the same place
+        tab, _ = open_two_pages(browser, lib.port, base, 30, viewport=(390, 844))
+        tab.wait_for_selector("#p31 canvas.bg[width]:not([width='0'])", state="attached")
+        assert not tab.evaluate("document.body.classList.contains('spread')") and at_top(tab, 31)
+        tab.set_viewport_size({"width": 1400, "height": 900})
+        tab.wait_for_function("document.body.classList.contains('spread')")
+        assert at_top(tab, 31)
+        tab.set_viewport_size({"width": 700, "height": 900})
+        tab.wait_for_function("!document.body.classList.contains('spread')")
+        assert at_top(tab, 31)
+        browser.close()
