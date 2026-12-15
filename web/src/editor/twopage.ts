@@ -7,13 +7,12 @@ import type { Anchor, Page } from "./types";
 import { anchorAt, freeWidth, zoom, zoomMode, zoomTo } from "./zoom";
 
 /** Narrower pages than this don't fit two to a row; most phones and tablets held upright show one page. */
-export const SPREAD_MIN_PAGE = 420;
+const SPREAD_MIN_PAGE = 420;
 const key = () => `spread:${location.pathname}`;
 let wanted = false;
 try {
   wanted = localStorage.getItem(key()) === "1";
 } catch {}
-export const spreadWanted = () => wanted;
 const roomForTwo = () => pageWidthFor(freeWidth(), 2) >= SPREAD_MIN_PAGE;
 
 /** The zoom before two pages switched to fit page, restored when the note goes back to one page. */

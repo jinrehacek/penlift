@@ -1277,6 +1277,27 @@ def test_two_pages_turn_jump_and_switch_back(lib, tmp_path):
         tab, _ = open_two_pages(browser, lib.port, base, 0)
         tab.wait_for_selector("#p1 canvas.bg[width]:not([width='0'])", state="attached")
         tab.wait_for_function("document.querySelector('#toc .row')")
+        # a pinch on a right-hand page keeps the point under the fingers, while it scales and once it lands
+        point = """(at) => {
+          const r = document.getElementById('p1').getBoundingClientRect();
+          const x = r.left + 0.4 * r.width, y = r.top + 0.3 * r.height;
+          return at ? [x - at[0], y - at[1]] : [x, y];
+        }"""
+        at = tab.evaluate(point, None)
+        during = tab.evaluate(
+            f"""(at) => {{
+              window.dispatchEvent(new WheelEvent('wheel', {{ctrlKey: true, deltaY: -40, clientX: at[0], clientY: at[1],
+                bubbles: true, cancelable: true}}));
+              return ({point})(at);
+            }}""",
+            at,
+        )
+        tab.wait_for_function("!document.getElementById('pages').classList.contains('pinching')")
+        after = tab.evaluate(point, at)
+        assert all(abs(d) < 2 for d in during + after), (during, after)
+        assert tab.locator("#zlabel").text_content() == "100%"  # 1.49 times fit page lands within 6% of 100%
+        tab.locator("#zlabel").click()
+        tab.locator("#zmenu button", has_text="Fit page").click()
         # an even count ends with the last page alone on the left
         p38, p39, p40 = boxes(tab, 38, 39, 40)
         assert p38["y"] == p39["y"] and p40["y"] > p39["y"] and p40["x"] == p38["x"]
