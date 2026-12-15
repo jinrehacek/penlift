@@ -36,6 +36,8 @@ On 2026-12-12 the VIOLET experiment changed 17 green strokes to purple in a 57-s
 
 ### Handwriting, reading and navigation
 
+- [ ] Offer plain, dotted, square and ruled paper with adjustable spacing on blank pages. Keep the original
+  Samsung template available and leave PDF backgrounds and ink intact when switching paper.
 - [ ] On the Galaxy Tab, compare the 1× live preview with the line ahead of the pen against `?ink=classic`, the old preview, with fast circles and small letters.
 - [ ] Reproduce the severe S Pen stalls in Brave on the Galaxy Tab. Test Wacom separately. Compare fast circles and small letters against Excalidraw and Krita. Measure stalls separately from jagged curves.
 - [ ] Replay identical samples through live preview, finished ink and PDF export. Keep the shape stable on pen lift and allow subtle pressure variation. Preserve imported Samsung pen styles. Measured on a synthetic stroke with pressure from 0.25 to 0.85: the preview and the finished stroke overlap at only 0.81 IoU, and nearly all of the difference is width, not the curve. The preview varies width with each report's pressure, the editor draws one average width, and PDF export varies it per segment again (from 0.5× to 1× of the full width). Choose one width rule for all three.
@@ -63,7 +65,10 @@ Keep the 500 MB default for registered users. Track server work in the [multi-us
 
 ## Ideas to revisit
 
-- Profile stroke geometry, lasso selection and rendering before moving any of them to Rust or WebAssembly. Test local decoding if offline work needs it.
+- Profile stroke geometry, lasso selection and rendering before moving any of them to Rust or WebAssembly.
+- Test opening a local PDF with PDF.js and decoding a local `.sdocx` in a Web Worker without an account or upload.
+  Compare TypeScript and WebAssembly on startup time, memory and fidelity. Try a large textbook and a Samsung
+  note with images and highlights offline on the Galaxy Tab. Verify that edits survive closing and reopening.
 - Compare Concepts and Excalidraw stroke and layer formats. Try a small editable drawing before committing to conversion.
 
 - Tabs with independent reading positions and side-by-side documents. Browser tabs cover the immediate need.
